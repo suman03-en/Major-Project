@@ -19,7 +19,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from src.agent import LegalAgent
 from src.agent.session_store import SessionStore, SQLiteSessionStore
 from src.config import get_settings, setup_logging
-from src.embedding.embedder import LegalChunkEmbedder
+from src.embedding.embedder import LegalChunkEmbedder, resolve_embedding_model_name
 from src.embedding.vector_store import QdrantVectorStore
 from src.llm.llm_client import create_helper_llm_client, create_llm_client
 from src.rag.rag_pipeline import RAGPipeline
@@ -37,14 +37,15 @@ session_store: SessionStore = SQLiteSessionStore(db_path=settings.CHAT_DB_PATH)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global rag_pipeline, legal_agent
-    print("Initializing RAG pipeline (this might take a moment to load models)...")
+    active_settings = get_settings()
+    print(f"Initializing RAG pipeline (embedder={resolve_embedding_model_name()})...")
 
     embedder = LegalChunkEmbedder(device="cpu", show_progress=False)
-    vector_store = QdrantVectorStore(url=settings.QDRANT_URL)
+    vector_store = QdrantVectorStore(url=active_settings.QDRANT_URL)
     llm_client = create_llm_client()
 
     reranker = None
-    if settings.ENABLE_RERANK:
+    if active_settings.ENABLE_RERANK:
         from src.embedding.reranker import CrossEncoderReranker
         reranker = CrossEncoderReranker()
 
@@ -53,8 +54,8 @@ async def lifespan(app: FastAPI):
         vector_store=vector_store,
         llm_client=llm_client,
         reranker=reranker,
-        use_graph=settings.USE_GRAPH,
-        use_reranker=settings.ENABLE_RERANK,
+        use_graph=active_settings.USE_GRAPH,
+        use_reranker=active_settings.ENABLE_RERANK,
     )
 
     # Wire up the agent over the pipeline

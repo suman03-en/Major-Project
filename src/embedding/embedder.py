@@ -22,6 +22,8 @@ os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from FlagEmbedding import BGEM3FlagModel
 
+from src.config import get_settings
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -31,12 +33,21 @@ DEFAULT_MODEL_NAME: str = "BAAI/bge-m3"
 EMBEDDING_DIM: int = 1024
 
 
+def resolve_embedding_model_name(model_name: str | None = None) -> str:
+    """Resolve an explicit model name, configured ``EMBEDDING_MODEL``, or default."""
+    explicit = (model_name or "").strip()
+    if explicit:
+        return explicit
+    configured = (get_settings().EMBEDDING_MODEL or "").strip()
+    return configured or DEFAULT_MODEL_NAME
+
+
 class LegalChunkEmbedder:
     """Wraps BGEM3FlagModel to embed Nepali legal-text chunks (Dense & Sparse)."""
 
     def __init__(
         self,
-        model_name: str = DEFAULT_MODEL_NAME,
+        model_name: str | None = None,
         device: str | None = None,
         batch_size: int = 32,
         show_progress: bool = True,
@@ -44,8 +55,9 @@ class LegalChunkEmbedder:
         """
         Parameters
         ----------
-        model_name : str
-            HuggingFace model identifier or local path.
+        model_name : str | None
+            HuggingFace model identifier or local path. Defaults to
+            ``Settings.EMBEDDING_MODEL`` (falling back to ``DEFAULT_MODEL_NAME``).
         device : str | None
             Torch device string (``"cpu"``, ``"cuda"``).  ``None`` = auto-detect.
         batch_size : int
@@ -53,17 +65,20 @@ class LegalChunkEmbedder:
         show_progress : bool
             Display a tqdm progress bar during encoding.
         """
+        resolved_model = resolve_embedding_model_name(model_name)
         # Auto-detect CUDA GPU when no device is specified.
         if device is None:
             import torch
             device = "cuda" if torch.cuda.is_available() else "cpu"
         use_fp16 = device == "cuda"
-        self.model = BGEM3FlagModel(model_name, use_fp16=use_fp16, device=device)
+        self.model_name = resolved_model
+        self.model = BGEM3FlagModel(resolved_model, use_fp16=use_fp16, device=device)
         self.batch_size = batch_size
         self.show_progress = show_progress
 
         logger.info(
-            "Model loaded  ▸ dim=%d  ▸ device=%s",
+            "Model loaded  ▸ model=%s  ▸ dim=%d  ▸ device=%s",
+            resolved_model,
             EMBEDDING_DIM,
             device,
         )

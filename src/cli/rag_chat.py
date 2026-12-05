@@ -318,13 +318,14 @@ def main() -> None:
     # ── Initialize components ────────────────────────────────────────
     print("\n  Initialising RAG pipeline...")
 
-    from src.embedding.embedder import LegalChunkEmbedder
+    from src.embedding.embedder import LegalChunkEmbedder, resolve_embedding_model_name
     from src.embedding.vector_store import QdrantVectorStore
     from src.llm.llm_client import create_llm_client
 
-    print("  Loading BGE-M3 embedder... (first run downloads ~2 GB)")
+    active_model = resolve_embedding_model_name()
+    print(f"  Loading embedder ({active_model})...")
     embedder = LegalChunkEmbedder(show_progress=False)
-    print("  ✓ Embedder ready.")
+    print(f"  ✓ Embedder ready ({embedder.model_name}).")
 
     qdrant_url = args.qdrant_url or settings.QDRANT_URL
     vector_store = QdrantVectorStore(url=qdrant_url)
