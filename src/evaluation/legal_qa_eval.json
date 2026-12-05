@@ -1,0 +1,38 @@
+[
+  {
+    "id": "sec43_q1_transfer_deed_exception",
+    "query": "कम्पनीको कुनै शेयरधनीले आफ्नो शेयर अर्को व्यक्तिलाई बिक्री गरेको छ। खरिदकर्ताले शेयर दाखिल खारेजका लागि कम्पनीमा निवेदन दिँदा शेयर हस्तान्तरणसम्बन्धी लिखत पेस गर्नुपर्ने हुन्छ कि हुँदैन? धितोपत्र कारोबारसम्बन्धी प्रचलित कानूनले त्यस्तो लिखत आवश्यक नपर्ने व्यवस्था गरेको अवस्थामा कम्पनीले के गर्नुपर्छ?",
+    "expected_act_slug": "company_act_2063",
+    "expected_section": 43,
+    "expected_subsections": [1, 3],
+    "forbidden_subsections": [4],
+    "notes": "43(1) requires application with transfer deed and fee; 43(3) waives transfer deed when securities law does not require it."
+  },
+  {
+    "id": "sec43_q2_seller_application",
+    "query": "कुनै व्यक्तिले कम्पनीको शेयर खरिद गरेको छ, तर खरिदकर्ता आफैँले शेयर दाखिल खारेजका लागि निवेदन दिएको छैन। यस्तो अवस्थामा बिक्रीकर्ताले खरिदकर्ताको सहीछाप भएको हस्तान्तरणसम्बन्धी लिखत संलग्न गरी निवेदन दिएमा कम्पनीले शेयर खरिदकर्ताको नाम दर्ता गर्न मिल्छ कि मिल्दैन? मिल्ने भए कुन कानूनी आधारमा?",
+    "expected_act_slug": "company_act_2063",
+    "expected_section": 43,
+    "expected_subsections": [4],
+    "forbidden_subsections": [3],
+    "notes": "43(4) allows seller/transferor to apply with buyer-signed transfer deed."
+  },
+  {
+    "id": "sec3_incorporation",
+    "query": "कम्पनी संस्थापना गर्न कति व्यक्ति चाहिन्छ र एकल शेयरधनी भएको प्राइभेट कम्पनी स्थापना गर्न मिल्छ कि मिल्दैन?",
+    "expected_act_slug": "company_act_2063",
+    "expected_section": 3,
+    "expected_subsections": [1, 2],
+    "forbidden_subsections": [],
+    "notes": "Section 3(1)-(2) incorporation rules."
+  },
+  {
+    "id": "sec13_private_to_public",
+    "query": "कुनै प्राइभेट कम्पनी कुन अवस्थामा पब्लिक कम्पनीमा परिणत हुन्छ?",
+    "expected_act_slug": "company_act_2063",
+    "expected_section": 13,
+    "expected_subsections": [1],
+    "forbidden_subsections": [],
+    "notes": "Section 13(1) conversion of private company to public company."
+  }
+]

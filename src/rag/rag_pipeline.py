@@ -32,6 +32,7 @@ from src.embedding.vector_store import QdrantVectorStore
 from src.knowledge_base.graph_store import Neo4jGraphStore
 from src.llm.base import BaseLLMClient
 from src.llm.llm_client import (
+    create_helper_llm_client,
     create_llm_client,
     handle_rate_limit_response,
 )
@@ -118,11 +119,15 @@ RAG_SYSTEM_PROMPT = """You are a grounded legal assistant for Nepali business re
 Answer ONLY from the provided Legal Provisions and Procedural Steps; do not use outside knowledge.
 
 RULES:
-1. Synthesis: Combine scattered Provisions (दफा/उपदफा) and Procedural Steps into a clear, actionable answer. If context only partially covers the question, answer what is supported with exact citations and note remaining gaps. Only state "उपलब्ध सन्दर्भमा यस प्रश्नको पर्याप्त जानकारी छैन।" when no relevant Provisions or Procedures exist.
-2. Inline Citations (CRITICAL): Each Provision has a "📌 उद्धृत गर्नुहोस्" label. Cite ONLY that exact label inline right where the claim appears (e.g., "(कम्पनी ऐन, २०६३, दफा ३(१))")—never infer section/subsection numbers from cross-references inside the text body (e.g., "उपदफा (४) बमोजिम").
-3. Procedures & Details: Use numbered steps and include required documents (आवश्यक कागजातहरू), offices (सम्बन्धित कार्यालय), fees (दस्तुर/शुल्क), and time limits (समय सीमा).
-4. Language & Format: Reply concisely in the user's question language (Nepali or English), organized by process/act with bold key terms/offices/deadlines. Do NOT append a "स्रोत" or "Sources" list at the end—keep all citations inline.
-5. Strict Grounding: Never invent or guess any day count, deadline, fee amount, or subsection number that does not appear verbatim in the provided Provisions or Procedural Steps. If a timeline or fee is missing, state that it is not in the retrieved context."""
+1. Strict Relevance & Synthesis: Answer strictly what the user's question asks—omit unrelated provisions, extra background, or unrequested sections even if present in context. Combine scattered relevant Provisions (दफा/उपदफा) and Procedural Steps clearly; when a provision has exceptions, provisos (तर ...), or conditions, explicitly separate:
+   - **सामान्य नियम (General Rule)**
+   - **अपवाद / शर्त (Exceptions & Conditions)**
+   - **कानूनी आधार (Exact Statutory Citations)**
+   Only state "उपलब्ध सन्दर्भमा यस प्रश्नको पर्याप्त जानकारी छैन।" when no relevant Provisions or Procedures exist.
+2. Inline Citations (CRITICAL): Each Provision has a "📌 उद्धृत गर्नुहोस्" label. Cite ONLY that exact label and subsection inline right where the claim appears (e.g., "(कम्पनी ऐन, २०६३, दफा ४३(४))")—never guess or swap subsection numbers or infer them from cross-references inside the body text.
+3. Statutory vs. Practical Separation: Clearly distinguish mandatory legal requirements (**कानूनी व्यवस्था**) from any practical notes (**व्यावहारिक सुझाव**), and do NOT list required documents unless they appear verbatim in the retrieved Provisions or Procedural Steps.
+4. Language & Format: Reply concisely and directly in the user's question language (Nepali or English) with bold key terms/offices/deadlines; do not pad with unrequested background. Do NOT append a "स्रोत" or "Sources" list at the end—keep all citations inline.
+5. Strict Grounding: Never invent any day count, deadline, fee, document requirement, or subsection number not present verbatim in the retrieved context."""
 
 
 class RAGPipeline:
@@ -159,14 +164,19 @@ class RAGPipeline:
         llm_client: BaseLLMClient | None = None,
         reranker: CrossEncoderReranker | None = None,
         use_graph: bool = True,
-        use_reranker: bool = False,
+        use_reranker: bool | None = None,
         top_k: int = 5,
         search_type: str = "hybrid",
         verifier: VerificationLayer | None = None,
         max_context_tokens: int | None = None,
         max_siblings_per_section: int | None = None,
+        helper_llm_client: BaseLLMClient | None = None,
     ) -> None:
         settings = get_settings()
+        if use_reranker is None:
+            # Avoid downloading CrossEncoderReranker when callers pass mock embedder+store without use_reranker=True
+            is_mocked_pipeline = embedder is not None and vector_store is not None and reranker is None
+            use_reranker = False if is_mocked_pipeline else settings.ENABLE_RERANK
 
         # --- Embedder ---
         if embedder is not None:
@@ -187,7 +197,15 @@ class RAGPipeline:
             self.reranker = reranker
         elif use_reranker:
             logger.info("Loading cross-encoder reranker...")
-            self.reranker = CrossEncoderReranker()
+            try:
+                self.reranker = CrossEncoderReranker()
+            except OSError as e:
+                logger.warning(
+                    "Could not load cross-encoder reranker (%s). Continuing without reranker.",
+                    e,
+                )
+                self.use_reranker = False
+                self.reranker = None
         else:
             self.reranker = None
 
@@ -216,6 +234,20 @@ class RAGPipeline:
         else:
             self.llm_client = create_llm_client()
 
+        if helper_llm_client is not None:
+            self.helper_llm_client: BaseLLMClient | None = helper_llm_client
+        elif llm_client is None:
+            try:
+                self.helper_llm_client = create_helper_llm_client()
+            except (ValueError, RuntimeError, OSError) as e:
+                logger.warning(
+                    "Could not initialize helper LLM client (%s). Falling back to primary LLM.",
+                    e,
+                )
+                self.helper_llm_client = None
+        else:
+            self.helper_llm_client = None
+
         self.top_k = top_k
         self.search_type = search_type
         self.verifier = verifier or VerificationLayer()
@@ -227,7 +259,7 @@ class RAGPipeline:
         self.max_siblings_per_section = (
             max_siblings_per_section
             if max_siblings_per_section is not None
-            else int(getattr(settings, "MAX_SIBLINGS_PER_SECTION", 2))
+            else int(getattr(settings, "MAX_SIBLINGS_PER_SECTION", 1))
         )
 
     # ------------------------------------------------------------------
@@ -406,6 +438,10 @@ class RAGPipeline:
             chunks.append({
                 "chunk_id": cid,
                 "act_source": payload.get("act_source", ""),
+                "act_slug": payload.get("act_slug"),
+                "act_title": payload.get("act_title"),
+                "citation": payload.get("citation"),
+                "page": payload.get("page"),
                 "type": payload.get("type", ""),
                 "hierarchy": payload.get("hierarchy", {}),
                 "text": text,
@@ -463,17 +499,17 @@ class RAGPipeline:
         ch = h.get("ch")
         sec = h.get("sec")
 
-        if ch is None or sec is None or not act:
+        if sec is None or not act:
             return []
 
         try:
-            scroll_filter = Filter(
-                must=[
-                    FieldCondition(key="act_source", match=MatchValue(value=act)),
-                    FieldCondition(key="hierarchy.ch", match=MatchValue(value=ch)),
-                    FieldCondition(key="hierarchy.sec", match=MatchValue(value=sec)),
-                ]
-            )
+            must = [
+                FieldCondition(key="act_source", match=MatchValue(value=act)),
+                FieldCondition(key="hierarchy.sec", match=MatchValue(value=sec)),
+            ]
+            if ch is not None:
+                must.append(FieldCondition(key="hierarchy.ch", match=MatchValue(value=ch)))
+            scroll_filter = Filter(must=must)
             points, _ = self.vector_store.client.scroll(
                 collection_name=self.vector_store.collection_name,
                 scroll_filter=scroll_filter,
@@ -481,7 +517,18 @@ class RAGPipeline:
                 with_payload=True,
                 with_vectors=False,
             )
-            return self._points_to_chunks(points, seen_ids=seen_ids)
+            siblings = [
+                s
+                for s in self._points_to_chunks(points, seen_ids=seen_ids)
+                if s.get("type") != "section_summary"
+            ]
+            siblings.sort(
+                key=lambda s: (
+                    int((s.get("hierarchy") or {}).get("sub") or 0),
+                    str((s.get("hierarchy") or {}).get("clause") or ""),
+                )
+            )
+            return siblings
 
         except Exception as e:  # noqa: BLE001
             logger.warning("Sibling fetch failed: %s", e)
@@ -495,10 +542,11 @@ class RAGPipeline:
         text_override: str | None = None,
     ) -> str:
         """Format a single Provision entry with its canonical citation label."""
-        act = chunk.get("act_source", "Unknown")
+        act = chunk.get("act_title") or chunk.get("act_source", "Unknown")
         h_dict = chunk.get("hierarchy", {})
         hierarchy = self._format_hierarchy(h_dict)
-        citation = self._format_citation(act, h_dict)
+        citation = chunk.get("citation") or self._format_citation(act, h_dict)
+        page = chunk.get("page")
         text = chunk.get("text", "") if text_override is None else text_override
 
         extra_parts = [f"  तर: {proviso}" for proviso in chunk.get("provisos", [])]
@@ -506,10 +554,11 @@ class RAGPipeline:
             for explanation in chunk.get("explanations", []):
                 extra_parts.append(f"  स्पष्टीकरण: {explanation}")
 
+        page_line = f"\n  पृष्ठ: {page}" if page is not None else ""
         block = (
             f"[सन्दर्भ {index}]\n"
             f"  ऐन: {act}\n"
-            f"  स्थान: {hierarchy}\n"
+            f"  स्थान: {hierarchy}{page_line}\n"
             f"  📌 उद्धृत गर्नुहोस्: {citation}\n"
             f"  पाठ: {text}"
         )
@@ -596,7 +645,7 @@ class RAGPipeline:
             if key in seen:
                 continue
             seen.add(key)
-            label = self._format_citation(act, h)
+            label = str(chunk.get("citation") or "").strip() or self._format_citation(act, h)
             if norm_answer is not None and not self._is_citation_used(norm_answer, label, h):
                 continue
             excerpt = " ".join(str(chunk.get("text", "")).split())[:280]
@@ -618,12 +667,35 @@ class RAGPipeline:
         header_cost: int,
     ) -> tuple[list[str], list[dict[str, Any]], set[str], int]:
         """Pack primary Provisions in rank order within *prov_budget*."""
+        covered_sections = {
+            (
+                p.get("act_source", ""),
+                p.get("hierarchy", {}).get("ch"),
+                p.get("hierarchy", {}).get("sec"),
+            )
+            for p in provisions
+            if p.get("type", "") in ("subsection", "clause")
+        }
+        filtered_provisions = [
+            p
+            for p in provisions
+            if not (
+                p.get("type", "") == "section_summary"
+                and (
+                    p.get("act_source", ""),
+                    p.get("hierarchy", {}).get("ch"),
+                    p.get("hierarchy", {}).get("sec"),
+                )
+                in covered_sections
+            )
+        ]
+
         packed: list[str] = []
         primary: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
-        used = header_cost if provisions else 0
+        used = header_cost if filtered_provisions else 0
 
-        for provision in provisions:
+        for provision in filtered_provisions:
             pid = provision.get("chunk_id", "")
             if pid and pid in seen_ids:
                 continue
@@ -664,6 +736,7 @@ class RAGPipeline:
         seen_ids: set[str],
         prov_budget: int,
         used_prov_tokens: int,
+        target_chunks: list[dict[str, Any]] | None = None,
     ) -> int:
         """Append Section siblings only while spare budget remains, capped per Section."""
         if self.max_siblings_per_section <= 0 or not primary_provisions:
@@ -671,7 +744,7 @@ class RAGPipeline:
 
         expanded_sections: set[tuple[Any, Any, Any]] = set()
         for provision in primary_provisions:
-            if prov_budget - used_prov_tokens <= 40:
+            if prov_budget - used_prov_tokens <= 40 or len(expanded_sections) >= 2:
                 break
             prov_type = provision.get("type", "")
             h = provision.get("hierarchy", {})
@@ -693,6 +766,8 @@ class RAGPipeline:
                     break
                 packed_provisions.append(sib_block)
                 used_prov_tokens += sib_cost
+                if target_chunks is not None:
+                    target_chunks.append(sib)
 
         return used_prov_tokens
 
@@ -804,7 +879,12 @@ class RAGPipeline:
             self._pack_primary_provisions(chunks, prov_budget, estimate_tokens(prov_header))
         )
         used_prov_tokens = self._append_section_siblings(
-            primary_provisions, packed_provisions, seen_ids, prov_budget, used_prov_tokens
+            primary_provisions,
+            packed_provisions,
+            seen_ids,
+            prov_budget,
+            used_prov_tokens,
+            target_chunks=chunks,
         )
 
         sections: list[str] = []
@@ -931,6 +1011,16 @@ class RAGPipeline:
         verification = self.verifier.verify(
             response, chunks=chunks, graph=graph_context
         )
+        if get_settings().ENABLE_CLAIM_VERIFICATION:
+            audit_llm = self.helper_llm_client or self.llm_client
+            if audit_llm is not None:
+                claim_notice = self.verifier.audit_claims(
+                    response, chunks=chunks, llm_client=audit_llm
+                )
+                if claim_notice:
+                    verification.warnings.append(claim_notice)
+                    verification.is_valid = False
+                    verification.answer = f"{verification.answer.rstrip()}\n\n{claim_notice}"
 
         return {
             "answer": verification.answer,

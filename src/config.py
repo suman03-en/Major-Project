@@ -29,16 +29,18 @@ class Settings(BaseSettings):
     LLM_RETRY_MAX_WAIT_SECONDS: float = 60.0
     OLLAMA_HOST: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen2.5:3b"
-    ENABLE_RERANK: bool = False
+    ENABLE_RERANK: bool = True
+    ENABLE_CLAIM_VERIFICATION: bool = True
     USE_GRAPH: bool = False
     ENABLE_QUERY_TRANSFORM: bool = True
     AGENT_MAX_LOOPS: int = 2
     AGENT_MAX_PROVISIONS: int = 8
     MAX_CONTEXT_TOKENS: int = 3500
-    MAX_SIBLINGS_PER_SECTION: int = 2
+    MAX_SIBLINGS_PER_SECTION: int = 3
     MIN_RELEVANCE_SCORE: float = 0.28
     
     # Derived directory paths
+    EXTRACTED_TEXTS_DIR: str = ""
     EXTRACTED_JSONS_DIR: str = ""
     NER_OUTPUTS_DIR: str = ""
     CHAT_DB_PATH: str = ""
@@ -46,6 +48,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file='.env', env_file_encoding='utf-8', extra='ignore')
 
     def model_post_init(self, __context, /) -> None:
+        if not self.EXTRACTED_TEXTS_DIR:
+            self.EXTRACTED_TEXTS_DIR = os.path.join(self.BASE_DIR, "extracted_texts")
         if not self.EXTRACTED_JSONS_DIR:
             self.EXTRACTED_JSONS_DIR = os.path.join(self.BASE_DIR, "extracted_jsons")
         if not self.NER_OUTPUTS_DIR:

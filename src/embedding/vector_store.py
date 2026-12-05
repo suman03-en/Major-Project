@@ -188,8 +188,16 @@ class QdrantVectorStore:
                 "act_source": act_source,
                 "stats": chunk.get("stats", {}),
             }
-            for optional_key in ("provisos", "explanations", "refs"):
-                if optional_key in chunk:
+            for optional_key in (
+                "act_slug",
+                "act_title",
+                "citation",
+                "page",
+                "provisos",
+                "explanations",
+                "refs",
+            ):
+                if optional_key in chunk and chunk[optional_key] is not None:
                     payload[optional_key] = chunk[optional_key]
 
             vector_list = dense_vec.tolist() if hasattr(dense_vec, "tolist") else list(dense_vec)

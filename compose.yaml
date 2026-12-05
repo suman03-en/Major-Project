@@ -38,7 +38,9 @@ services:
     ports:
       - "8000:8000"
     volumes:
+      - ./src:/app/src
       - ./input_pdfs:/app/input_pdfs
+      - ./extracted_texts:/app/extracted_texts
       - ./extracted_jsons:/app/extracted_jsons
       - ./ner_outputs:/app/ner_outputs
       - ./datasets:/app/datasets
@@ -64,7 +66,9 @@ services:
     stdin_open: true
     tty: true
     volumes:
+      - ./src:/app/src
       - ./input_pdfs:/app/input_pdfs
+      - ./extracted_texts:/app/extracted_texts
       - ./extracted_jsons:/app/extracted_jsons
       - ./ner_outputs:/app/ner_outputs
       - huggingface_cache:/root/.cache/huggingface

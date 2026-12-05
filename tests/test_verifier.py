@@ -201,6 +201,10 @@ class TestVerificationLayerCitations(unittest.TestCase):
 
 class TestVerificationPipelineIntegration(unittest.TestCase):
     def test_rag_pipeline_verifies_with_zero_extra_llm_calls(self) -> None:
+        from unittest.mock import patch
+
+        from src.config import Settings
+
         chunks = [
             {
                 "chunk_id": "c-3",
@@ -218,7 +222,11 @@ class TestVerificationPipelineIntegration(unittest.TestCase):
             use_graph=False,
         )
 
-        result = rag.answer("कम्पनी दर्ता कसरी हुन्छ?")
+        with patch(
+            "src.rag.rag_pipeline.get_settings",
+            return_value=Settings(_env_file=None, ENABLE_CLAIM_VERIFICATION=False),
+        ):
+            result = rag.answer("कम्पनी दर्ता कसरी हुन्छ?")
         self.assertEqual(len(llm.calls), 1)
         self.assertIn("Temporal Warning", result["answer"])
         self.assertIn("Verification Notice", result["answer"])
@@ -333,6 +341,107 @@ class TestVerificationPipelineIntegration(unittest.TestCase):
         res = VerificationLayer().verify(answer, chunks=chunks)
         self.assertEqual(res.ungrounded_citations, [])
         self.assertNotIn("Verification Notice", res.answer)
+
+    def test_subsection_citation_verification_and_eval_scoring(self) -> None:
+        from src.evaluation.evaluate_legal_qa import score_eval_case
+
+        chunks = [
+            {
+                "chunk_id": "sec43-sub4",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "hierarchy": {"sec": 43, "sub": 4},
+                "status": "active",
+                "text": "हस्तान्तरण गरी दिनेले खरिदकर्ताको सहीछाप भएको लिखत संलग्न गरी निवेदन दिन सक्नेछ।",
+            }
+        ]
+        # Citing 43(3) when only 43(4) is retrieved must be flagged
+        wrong = VerificationLayer().verify("दफा ४३(३) अनुसार बिक्रीकर्ताले निवेदन दिन सक्छ।", chunks=chunks)
+        self.assertFalse(wrong.is_valid)
+        self.assertIn("दफा ४३(३)", wrong.ungrounded_citations)
+
+        # Citing 43(4) passes verification and eval scoring (both compact and comma-separated citation forms)
+        good_answer = "कम्पनी ऐन, २०६३, दफा 43, उपदफा (4) अनुसार बिक्रीकर्ताले शेयरको दाखिल खारेज गराउन नियमावली बमोजिम निवेदन दिन सक्छ।"
+        ok = VerificationLayer().verify(good_answer, chunks=chunks)
+        self.assertTrue(ok.is_valid)
+        self.assertEqual(ok.ungrounded_citations, [])
+
+        scored = score_eval_case(
+            {
+                "id": "sec43_q2",
+                "expected_section": 43,
+                "expected_subsections": [4],
+                "forbidden_subsections": [3],
+            },
+            good_answer,
+            chunks,
+        )
+        self.assertTrue(scored["passed"])
+        self.assertEqual(scored["cited_subs"], [4])
+
+    def test_opt_in_claim_audit_flags_mismatch(self) -> None:
+        chunks = [
+            {
+                "chunk_id": "sec43-sub4",
+                "act_source": "company_act_2063",
+                "hierarchy": {"sec": 43, "sub": 4},
+                "status": "active",
+                "text": "बिक्रीकर्ताले निवेदन दिन सक्ने व्यवस्था।",
+            }
+        ]
+        fake_llm = _FakeLLMClient(["दफा ४३(३) को सट्टा दफा ४३(४) हुनुपर्छ।"])
+        notice = VerificationLayer.audit_claims("दफा ४३(३) अनुसार...", chunks=chunks, llm_client=fake_llm)
+        self.assertIsNotNone(notice)
+        self.assertIn("Claim Verification Notice", notice or "")
+
+    def test_claim_verification_enabled_by_default_and_fails_open_on_rate_limit(self) -> None:
+        from unittest.mock import patch
+
+        from src.config import Settings
+
+        default_settings = Settings(_env_file=None)
+        self.assertTrue(default_settings.ENABLE_CLAIM_VERIFICATION)
+
+        chunks = [
+            {
+                "chunk_id": "sec43-sub4",
+                "act_source": "company_act_2063",
+                "hierarchy": {"sec": 43, "sub": 4},
+                "status": "active",
+                "text": "बिक्रीकर्ताले निवेदन दिन सक्ने व्यवस्था।",
+            }
+        ]
+
+        # 1. HTTP 429 in-band error string from audit LLM must fail open (no false warning)
+        rate_limited_helper = _FakeLLMClient([
+            '[Error: LLM generation failed — HTTP 429: {"error":{"message":"TPM limit"}}]'
+        ])
+        self.assertIsNone(
+            VerificationLayer.audit_claims("दफा ४३(४) अनुसार।", chunks=chunks, llm_client=rate_limited_helper)
+        )
+
+        # 2. Exception (e.g. IndexError / RuntimeError) must fail open cleanly
+        empty_helper = _FakeLLMClient([])
+        self.assertIsNone(
+            VerificationLayer.audit_claims("दफा ४३(४) अनुसार।", chunks=chunks, llm_client=empty_helper)
+        )
+
+        # 3. RAGPipeline.answer() invokes audit_claims via helper_llm_client when ENABLE_CLAIM_VERIFICATION=True
+        primary_llm = _FakeLLMClient(["दफा ४३(४) अनुसार निवेदन दिन सकिन्छ।"])
+        helper_llm = _FakeLLMClient(["दफा ४३(३) को सट्टा दफा ४३(४) हुनुपर्छ।"])
+        with patch("src.rag.rag_pipeline.get_settings", return_value=default_settings):
+            rag = RAGPipeline(
+                embedder=_FakeEmbedder(),
+                vector_store=_FakeVectorStore(chunks),
+                llm_client=primary_llm,
+                helper_llm_client=helper_llm,
+                use_graph=False,
+            )
+            res = rag.answer("दफा ४३(४) के भन्छ?")
+        self.assertEqual(len(primary_llm.calls), 1)
+        self.assertEqual(len(helper_llm.calls), 1)
+        self.assertIn("Claim Verification Notice", res["answer"])
+        self.assertFalse(res["verification"].is_valid)
 
 
 if __name__ == "__main__":

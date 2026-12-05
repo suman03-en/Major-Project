@@ -1,3 +1,4 @@
+import argparse
 import glob
 import json
 import os
@@ -7,6 +8,33 @@ from src.config import get_settings
 from src.extraction.cleaner import TextCleaner
 from src.extraction.extractor import PdfExtractor
 from src.extraction.formatter import RegexFormatter
+from src.extraction.validator import (
+    format_validation_summary,
+    repair_flagged_text_windows,
+    validate_dataset,
+)
+
+_PAGE_MARKER_RE = re.compile(r"^===\s*PAGE\s+(\d+)\s*===\s*$", re.MULTILINE)
+
+
+def parse_paged_text(raw_text: str) -> list[tuple[int, str]]:
+    """Split a ``=== PAGE N ===`` delimited text file into ``(page_num, text)`` pairs."""
+    matches = list(_PAGE_MARKER_RE.finditer(raw_text))
+    if not matches:
+        return [(1, raw_text)]
+    pages: list[tuple[int, str]] = []
+    for idx, m in enumerate(matches):
+        page_num = int(m.group(1))
+        start = m.end()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(raw_text)
+        pages.append((page_num, raw_text[start:end].strip()))
+    return pages
+
+
+def format_paged_text(pages: list[tuple[int, str]]) -> str:
+    """Serialize ``(page_num, text)`` pairs with ``=== PAGE N ===`` delimiters."""
+    parts = [f"=== PAGE {page_num} ===\n{text.strip()}" for page_num, text in pages]
+    return "\n\n".join(parts) + "\n"
 
 
 def extract_metadata_from_text(front_matter_text):
@@ -29,15 +57,27 @@ def extract_metadata_from_text(front_matter_text):
 
     lines = [line.strip() for line in front_matter_text.split("\n") if line.strip()]
 
-    # Heuristics for Title (Usually the first large text or near the top ending with year)
-    for line in lines[:10]:
-        if "ऐन" in line and re.search(r"[०-९\d]{4}", line):
-            metadata["title"] = line
-            # Extract year
-            year_match = re.search(r"([०-९\d]{4})", line)
+    # Heuristics for Title: skip numbered amendment footnotes and boilerplate.
+    for line in lines[:25]:
+        normalized_line = re.sub(r"(?<=[०-९\d])\s+(?=[०-९\d])", "", line)
+        if re.match(r"^[०-९\d]+\.", normalized_line):
+            continue
+        if "संशोधन गर्ने ऐन" in normalized_line or normalized_line.endswith("।"):
+            continue
+        if "ऐन" in normalized_line and re.search(r"[०-९\d]{4}", normalized_line):
+            metadata["title"] = re.sub(r"\s+", " ", normalized_line).strip()
+            year_match = re.search(r"([०-९\d]{4})", metadata["title"])
             if year_match:
                 metadata["bs_year"] = nepali_to_int(year_match.group(1))
             break
+
+    if metadata["title"] == "Unknown Act":
+        quoted_match = re.search(r"[“\"]([^”\"]*ऐन[^”\"]*[०-९\d]{4})[”\"]", front_matter_text)
+        if quoted_match:
+            metadata["title"] = quoted_match.group(1).strip()
+            year_match = re.search(r"([०-९\d]{4})", metadata["title"])
+            if year_match:
+                metadata["bs_year"] = nepali_to_int(year_match.group(1))
 
     # Fallback: if the ऐन-based heuristic didn't find a title,
     # scan first page lines for common Nepali legal document type keywords.
@@ -191,44 +231,107 @@ def slugify(filename):
     return re.sub(r"[^a-zA-Z0-9]+", "_", base).strip("_").lower()
 
 
-def main():
+def _process_pages_to_dataset(
+    cleaned_pages: list[tuple[int, str]],
+    act_slug: str,
+    llm_repair: bool = False,
+) -> tuple[dict, dict]:
+    """Extract metadata, format Provisions, validate, and optionally run LLM boundary repair."""
+    front_matter = "\n".join(text for _, text in cleaned_pages[:2])
+    metadata = extract_metadata_from_text(front_matter)
+    print(
+        f"Extracted Metadata successfully. Title={metadata['title']!r}, "
+        f"Year={metadata['bs_year']}, Amendments={len(metadata['amended_refs'])}."
+    )
+
+    combined_text = format_paged_text(cleaned_pages)
+    formatter = RegexFormatter(metadata, act_slug)
+    dataset = formatter.process_text(combined_text)
+    report = validate_dataset(dataset)
+
+    if llm_repair and not report["is_clean"] and report["missing_sections"]:
+        from src.llm.llm_client import LLMClient
+
+        print(f"  Running opt-in LLM boundary repair for {len(report['missing_sections'])} missing sections...")
+        repaired_text = repair_flagged_text_windows(
+            combined_text, report["missing_sections"], LLMClient()
+        )
+        formatter = RegexFormatter(metadata, act_slug)
+        dataset = formatter.process_text(repaired_text)
+        report = validate_dataset(dataset)
+
+    return dataset, report
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Extract Nepali legal PDFs to structured JSON.")
+    parser.add_argument(
+        "--force-ocr",
+        action="store_true",
+        help="Force 300 DPI Surya OCR on all pages (skip PyMuPDF/legacy text).",
+    )
+    parser.add_argument(
+        "--from-text",
+        action="store_true",
+        help="Read raw OCR .txt files from extracted_texts/ instead of running PDF/OCR extraction.",
+    )
+    parser.add_argument(
+        "--llm-repair",
+        action="store_true",
+        help="Run opt-in LLM boundary repair on flagged missing-section windows.",
+    )
+    args = parser.parse_args(argv)
+
     settings = get_settings()
     input_dir = os.path.join(settings.BASE_DIR, "input_pdfs")
+    texts_dir = settings.EXTRACTED_TEXTS_DIR
     output_dir = settings.EXTRACTED_JSONS_DIR
 
+    os.makedirs(texts_dir, exist_ok=True)
     os.makedirs(output_dir, exist_ok=True)
-    pdf_files = glob.glob(os.path.join(input_dir, "*.pdf"))
-
-    if not pdf_files:
-        print(f"No PDFs found in {input_dir}")
-        return
 
     cleaner = TextCleaner()
 
-    for pdf_path in pdf_files:
-        print(f"\nProcessing {pdf_path}...")
+    if args.from_text:
+        text_files = sorted(glob.glob(os.path.join(texts_dir, "*.txt")))
+        if not text_files:
+            print(f"No .txt files found in {texts_dir}")
+            return
+        sources = [(os.path.splitext(os.path.basename(p))[0], p, True) for p in text_files]
+    else:
+        pdf_files = sorted(glob.glob(os.path.join(input_dir, "*.pdf")))
+        if not pdf_files:
+            print(f"No PDFs found in {input_dir}")
+            return
+        sources = [(slugify(p), p, False) for p in pdf_files]
 
-        with PdfExtractor(pdf_path) as extractor:
-            all_cleaned_pages = []
-            for page_num, raw_text in extractor.extract_all_pages():
-                print(f"  [OCR] Page {page_num}/{len(extractor.doc)}...")
-                all_cleaned_pages.append(cleaner.clean(raw_text))
+    for act_slug, source_path, from_text in sources:
+        print(f"\nProcessing {source_path}...")
+        raw_text_path = os.path.join(texts_dir, f"{act_slug}.txt")
 
-            print(f"  Done: {extractor._stats['ocr']} pages processed via Surya OCR.")
+        if from_text:
+            with open(source_path, "r", encoding="utf-8") as f:
+                raw_pages = parse_paged_text(f.read())
+        else:
+            raw_pages = []
+            with PdfExtractor(source_path, force_ocr=args.force_ocr) as extractor:
+                for page_num, raw_text in extractor.extract_all_pages():
+                    print(f"  [Extract] Page {page_num}/{len(extractor.doc)}...")
+                    raw_pages.append((page_num, raw_text))
+                print(
+                    f"  Done: {extractor._stats['total']} pages "
+                    f"(unicode={extractor._stats['unicode']}, legacy={extractor._stats['legacy']}, ocr={extractor._stats['ocr']})."
+                )
+            with open(raw_text_path, "w", encoding="utf-8") as f:
+                f.write(format_paged_text(raw_pages))
+            print(f"  Saved raw OCR text to {raw_text_path}")
 
-        # Use first 2 pages for metadata extraction
-        front_matter = "\n".join(all_cleaned_pages[:2])
-        metadata = extract_metadata_from_text(front_matter)
-        act_slug = slugify(pdf_path)
-        print(
-            f"Extracted Metadata successfully. Found {len(metadata['amended_refs'])} amendments."
-        )
+        cleaned_pages = [(page_num, cleaner.clean(raw)) for page_num, raw in raw_pages]
 
-        # Format all pages into structured JSON
         print("  Formatting text into JSON structure...")
-        formatter = RegexFormatter(metadata, act_slug)
-        combined_text = "\n".join(all_cleaned_pages)
-        dataset = formatter.process_text(combined_text)
+        dataset, report = _process_pages_to_dataset(
+            cleaned_pages, act_slug, llm_repair=args.llm_repair
+        )
 
         output_filename = f"{act_slug}_dataset.json"
         output_path = os.path.join(output_dir, output_filename)
@@ -238,8 +341,9 @@ def main():
             json.dump(dataset, f, ensure_ascii=False, indent=2)
 
         print(
-            f"Successfully processed {act_slug}: {len(dataset['chunks'])} chunks generated."
+            f"Successfully processed {act_slug}: {len(dataset['chunks'])} provisions generated."
         )
+        print(f"  {format_validation_summary(report)}")
 
 
 if __name__ == "__main__":

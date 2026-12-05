@@ -261,6 +261,54 @@ def classify_page(page) -> PageRoute:
     return "ocr"
 
 
+_GARBLED_PAREN_RE = re.compile(r"९[०-९क-ह]{1,3}०")
+_GARBLED_MARKERS = ("पररच्छेद", "नि् नाले", "प्रार्िेट", "पम्ललक", "रम्जष्ट्रार")
+
+
+def is_garbled_nepali_text(text: str) -> bool:
+    """Return True if *text* shows broken-CMap or mis-mapped legacy font artifacts."""
+    if not text:
+        return False
+    if _GARBLED_PAREN_RE.search(text):
+        return True
+    return any(marker in text for marker in _GARBLED_MARKERS)
+
+
+def _sort_ocr_lines_by_row(text_lines) -> list[str]:
+    """Sort Surya OCR text_lines by visual row (y-center band) then left-to-right (x1)."""
+    items = []
+    heights = []
+    for line in text_lines:
+        bbox = getattr(line, "bbox", None)
+        text = getattr(line, "text", "")
+        if not bbox or len(bbox) != 4:
+            return [getattr(l, "text", "") for l in text_lines]
+        x1, y1, _x2, y2 = bbox
+        items.append((x1, (y1 + y2) / 2.0, text))
+        heights.append(max(1.0, y2 - y1))
+
+    if not items:
+        return []
+
+    heights.sort()
+    median_h = heights[len(heights) // 2]
+    row_tol = max(8.0, median_h * 0.55)
+
+    items.sort(key=lambda item: item[1])
+    rows: list[list[tuple[float, float, str]]] = []
+    for item in items:
+        if not rows or abs(item[1] - rows[-1][0][1]) > row_tol:
+            rows.append([item])
+        else:
+            rows[-1].append(item)
+
+    sorted_texts: list[str] = []
+    for row in rows:
+        row.sort(key=lambda item: item[0])
+        sorted_texts.append(" ".join(item[2].strip() for item in row if item[2].strip()))
+    return sorted_texts
+
+
 class PdfExtractor:
     """
     Extracts text from every page of a PDF using Surya OCR.
@@ -269,8 +317,9 @@ class PdfExtractor:
     Call ``close()`` (or use as a context manager) to free VRAM afterwards.
     """
 
-    def __init__(self, pdf_path: str) -> None:
+    def __init__(self, pdf_path: str, force_ocr: bool = False) -> None:
         self.pdf_path = pdf_path
+        self.force_ocr = force_ocr
         self.doc = fitz.open(pdf_path)
 
         # Track stats
@@ -336,15 +385,24 @@ class PdfExtractor:
         """
         for page_num in range(len(self.doc)):
             page = self.doc.load_page(page_num)
-            route = classify_page(page)
-            self._stats["total"] += 1
-            self._stats[route] += 1
+            route = "ocr" if self.force_ocr else classify_page(page)
 
+            text = ""
             if route == "unicode":
                 text = page.get_text("text")
             elif route == "legacy":
                 text = extract_legacy_spans(page.get_text("dict"))
-            else:
+
+            if route != "ocr" and is_garbled_nepali_text(text):
+                logger.warning(
+                    "Detected garbled %s text on page %d (%s); falling back to Surya OCR.",
+                    route,
+                    page_num + 1,
+                    self.pdf_path,
+                )
+                route = "ocr"
+
+            if route == "ocr":
                 try:
                     text = self._ocr_page(page)
                 except RuntimeError as exc:
@@ -358,6 +416,8 @@ class PdfExtractor:
                         torch.cuda.empty_cache()
                     text = ""
 
+            self._stats["total"] += 1
+            self._stats[route] += 1
             yield page_num + 1, text
 
         logger.info(
@@ -400,7 +460,7 @@ class PdfExtractor:
         if not predictions or not predictions[0].text_lines:
             return ""
 
-        lines = [line.text for line in predictions[0].text_lines]
+        lines = _sort_ocr_lines_by_row(predictions[0].text_lines)
         return "\n".join(lines)
 
     # ------------------------------------------------------------------
