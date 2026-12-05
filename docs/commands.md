@@ -112,12 +112,38 @@ python -m src.cli.query_graph
 
 # 7. Evaluate retrieval metrics (MRR, NDCG) & end-to-end Legal QA citations
 python -m src.evaluation.evaluate_bge_m3
+python -m src.evaluation.evaluate_bge_m3 --model BAAI/bge-m3 --skip-reranker --output outputs/eval_baseline.json
+python -m src.evaluation.evaluate_bge_m3 --model models/bge-m3-nepali-legal --baseline outputs/eval_baseline.json --output outputs/eval_tuned.json
 python -m src.evaluation.evaluate_legal_qa
 ```
 
 ---
 
-## 5. Testing, Linting & Validation
+## 5. BGE-M3 Contrastive Dataset Prep & Colab LoRA Fine-Tuning
+
+```powershell
+# 1. Build Section-grouped FlagEmbedding M3 splits with legal hard negatives
+python -m src.cli.prepare_training_data --input data/positive_pairs.jsonl --output-dir data/training/bge_m3
+
+# 2. Validate preset & FlagEmbedding M3 LoRA config without downloading BAAI/bge-m3
+python -m src.training.m3_lora_trainer --preset free_pilot --train-data data/training/bge_m3/pilot_train.jsonl --dry-run
+
+# 3. Run Colab Free pilot or Colab Pro full LoRA training (auto-merges to <output-dir>/merged)
+python -m src.training.m3_lora_trainer --preset free_pilot --train-data data/training/bge_m3/pilot_train.jsonl --output-dir outputs/pilot_adapter --merged-output-dir outputs/pilot_merged
+python -m src.training.m3_lora_trainer --preset pro_full --train-data data/training/bge_m3/train.jsonl --output-dir outputs/pro_adapter --merged-output-dir outputs/pro_merged
+
+# 4. Merge an existing adapter checkpoint without retraining
+python -m src.training.m3_lora_trainer --merge-only --adapter-dir outputs/pro_adapter --output-dir outputs/pro_merged
+
+# 5. Drop merged checkpoint into local .env (EMBEDDING_MODEL=models/bge-m3-nepali-legal) and rebuild Qdrant
+python -m src.cli.ingest --recreate
+```
+
+Interactive Colab workflow notebook: [`notebooks/bge_m3_colab_training.ipynb`](../notebooks/bge_m3_colab_training.ipynb).
+
+---
+
+## 6. Testing, Linting & Validation
 
 ```powershell
 # Run full unit + Web API test suite
@@ -136,7 +162,7 @@ docker compose --profile gpu config -q
 
 ---
 
-## 6. Git & GitHub CLI Helpers
+## 7. Git & GitHub CLI Helpers
 
 > Note: `tests/` is listed in `.gitignore`, so new test files must be staged with `git add -f`.
 
