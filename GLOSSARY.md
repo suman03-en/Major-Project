@@ -19,3 +19,15 @@ _Avoid_: Chunk, snippet, record
 **Procedure**:
 A named multi-step administrative workflow (`Process → Step`) in the knowledge graph linking required documents, offices, fees, and wait times.
 _Avoid_: Workflow, guide, flow
+
+**Query Shape**:
+The structural classification (`SIMPLE`, `BROAD`, `MULTI_PART`) used by `QueryTransformer` to decide between single-query translation, multi-query expansion, or query decomposition.
+_Avoid_: Query intent (which denotes routing: `PROCEDURAL`, `LEGAL_FACT`, `OUT_OF_SCOPE`)
+
+**Citation**:
+A deduplicated, grounded statutory reference (`Act, Section/Subsection`) attached to an assistant turn and filtered to only the Provisions actually cited in the answer.
+_Avoid_: Raw chunk dump
+
+**Conversation**:
+A persisted multi-turn session in `SQLiteSessionStore` (`sessions` + `messages`) maintaining turn history, citations, thinking steps, and active Procedure state.
+_Avoid_: Ephemeral chat

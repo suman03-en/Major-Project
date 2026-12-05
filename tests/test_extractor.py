@@ -118,6 +118,46 @@ class TestPdfExtractorRouting(unittest.TestCase):
             {"unicode": 1, "legacy": 1, "ocr": 1, "total": 3},
         )
 
+    @patch("src.extraction.extractor.torch.cuda.is_available", return_value=False)
+    @patch("src.extraction.extractor.fitz.open")
+    def test_force_ocr_routes_all_pages_to_surya_ocr(self, mock_fitz_open, _mock_cuda):
+        unicode_page = _make_page(
+            [[{"font": "Mangal", "text": "कम्पनी ऐन, २०६३"}]],
+            plain_text="कम्पनी ऐन, २०६३",
+        )
+        fake_doc = MagicMock()
+        fake_doc.__len__.return_value = 1
+        fake_doc.load_page.return_value = unicode_page
+        mock_fitz_open.return_value = fake_doc
+
+        with PdfExtractor("dummy.pdf", force_ocr=True) as extractor:
+            with patch.object(extractor, "_ocr_page", return_value="Surya OCR text") as mock_ocr:
+                pages = list(extractor.extract_all_pages())
+
+        self.assertEqual(pages, [(1, "Surya OCR text")])
+        mock_ocr.assert_called_once_with(unicode_page)
+        self.assertEqual(extractor._stats["ocr"], 1)
+
+    @patch("src.extraction.extractor.torch.cuda.is_available", return_value=False)
+    @patch("src.extraction.extractor.fitz.open")
+    def test_garbled_nepali_text_falls_back_to_surya_ocr(self, mock_fitz_open, _mock_cuda):
+        garbled_page = _make_page(
+            [[{"font": "Mangal", "text": "पररच्छेद ९१० यस ऐनको नाम"}]],
+            plain_text="पररच्छेद ९१० यस ऐनको नाम",
+        )
+        fake_doc = MagicMock()
+        fake_doc.__len__.return_value = 1
+        fake_doc.load_page.return_value = garbled_page
+        mock_fitz_open.return_value = fake_doc
+
+        with PdfExtractor("dummy.pdf") as extractor:
+            with patch.object(extractor, "_ocr_page", return_value="परिच्छेद १ (१) यस ऐनको नाम") as mock_ocr:
+                pages = list(extractor.extract_all_pages())
+
+        self.assertEqual(pages, [(1, "परिच्छेद १ (१) यस ऐनको नाम")])
+        mock_ocr.assert_called_once_with(garbled_page)
+        self.assertEqual(extractor._stats, {"unicode": 0, "legacy": 0, "ocr": 1, "total": 1})
+
 
 if __name__ == "__main__":
     unittest.main()

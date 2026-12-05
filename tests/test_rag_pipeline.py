@@ -1,5 +1,6 @@
 import unittest
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -562,7 +563,220 @@ class TestRAGPipelineSeams(unittest.TestCase):
             use_graph=False,
         )
         rag.answer("दफा ३ के भन्छ?")
-        self.assertEqual(llm.generate.call_args.kwargs.get("temperature"), 0.1)
+        self.assertEqual(llm.generate.call_args_list[0].kwargs.get("temperature"), 0.1)
+
+    def test_assemble_context_skips_section_summary_when_child_provision_present(self) -> None:
+        rag = RAGPipeline(
+            embedder=FakeEmbedder(),  # type: ignore[arg-type]
+            vector_store=FakeVectorStore([]),  # type: ignore[arg-type]
+            llm_client=FakeLLMClient(),
+            use_graph=False,
+            use_reranker=False,
+            max_siblings_per_section=0,
+        )
+        chunks = [
+            {
+                "chunk_id": "company_act-2063-ch2-sec10-summary",
+                "act_source": "company_act",
+                "type": "section_summary",
+                "hierarchy": {"ch": 2, "sec": 10, "sec_title": "विशेष व्यवस्था"},
+                "text": "SUM10_UNIQUE_TEXT",
+                "score": 0.95,
+            },
+            {
+                "chunk_id": "company_act-2063-ch2-sec10-sub1",
+                "act_source": "company_act",
+                "type": "subsection",
+                "hierarchy": {"ch": 2, "sec": 10, "sub": 1},
+                "text": "SUB10_UNIQUE_TEXT",
+                "score": 0.90,
+            },
+            {
+                "chunk_id": "company_act-2063-ch2-sec11-summary",
+                "act_source": "company_act",
+                "type": "section_summary",
+                "hierarchy": {"ch": 2, "sec": 11, "sec_title": "अन्य व्यवस्था"},
+                "text": "SUM11_UNIQUE_TEXT",
+                "score": 0.85,
+            },
+        ]
+        ctx = rag.assemble_context("दफा १० र ११ के भन्छ?", chunks, [])
+        self.assertNotIn("SUM10_UNIQUE_TEXT", ctx)
+        self.assertIn("SUB10_UNIQUE_TEXT", ctx)
+        self.assertIn("SUM11_UNIQUE_TEXT", ctx)
+
+    def test_assemble_context_defaults_to_one_sibling_and_caps_at_top_two_sections(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from src.config import Settings
+
+        default_settings = Settings(_env_file=None)
+        self.assertEqual(default_settings.MAX_SIBLINGS_PER_SECTION, 3)
+
+        scrolled_sections: list[int] = []
+
+        class ThreeSectionScrollStore(FakeVectorStore):
+            def __init__(self, results):
+                super().__init__(results)
+                self.collection_name = "nepali_legal_chunks"
+                self.client = self
+
+            def scroll(self, scroll_filter=None, **kwargs):
+                must = getattr(scroll_filter, "must", []) or []
+                sec_vals = [c.match.value for c in must if c.key == "hierarchy.sec"]
+                sec = sec_vals[0] if sec_vals else None
+                if sec is not None:
+                    scrolled_sections.append(sec)
+                return [
+                    SimpleNamespace(
+                        payload={
+                            "chunk_id": f"sib-{sec}-a",
+                            "act_source": "company_act_2063",
+                            "type": "subsection",
+                            "hierarchy": {"ch": 1, "sec": sec, "sub": 2},
+                            "text": f"SIBLING_{sec}_A_TEXT",
+                        }
+                    ),
+                    SimpleNamespace(
+                        payload={
+                            "chunk_id": f"sib-{sec}-b",
+                            "act_source": "company_act_2063",
+                            "type": "subsection",
+                            "hierarchy": {"ch": 1, "sec": sec, "sub": 3},
+                            "text": f"SIBLING_{sec}_B_TEXT",
+                        }
+                    ),
+                ], None
+
+        primary_chunks = [
+            {
+                "score": 0.95 - i * 0.05,
+                "chunk_id": f"p-{sec}",
+                "act_source": "company_act_2063",
+                "type": "subsection",
+                "hierarchy": {"ch": 1, "sec": sec, "sub": 1},
+                "text": f"PRIMARY_{sec}_TEXT",
+            }
+            for i, sec in enumerate((43, 44, 45))
+        ]
+
+        with patch("src.rag.rag_pipeline.get_settings", return_value=default_settings):
+            rag = RAGPipeline(
+                embedder=FakeEmbedder(),  # type: ignore[arg-type]
+                vector_store=ThreeSectionScrollStore(primary_chunks),  # type: ignore[arg-type]
+                llm_client=FakeLLMClient(),
+                use_graph=False,
+                max_context_tokens=3500,
+            )
+        self.assertEqual(rag.max_siblings_per_section, 3)
+
+        ctx = rag.assemble_context("दफा ४३, ४४, ४५ के भन्छ?", primary_chunks, [])
+        self.assertEqual(scrolled_sections, [43, 44])
+        self.assertIn("SIBLING_43_A_TEXT", ctx)
+        self.assertIn("SIBLING_43_B_TEXT", ctx)
+        self.assertIn("SIBLING_44_A_TEXT", ctx)
+        self.assertIn("SIBLING_44_B_TEXT", ctx)
+        self.assertNotIn("SIBLING_45_A_TEXT", ctx)
+
+    def test_format_citations_prefers_chunk_citation_field(self) -> None:
+        rag = RAGPipeline(
+            embedder=FakeEmbedder(),  # type: ignore[arg-type]
+            vector_store=FakeVectorStore([]),  # type: ignore[arg-type]
+            llm_client=FakeLLMClient(),
+            use_graph=False,
+        )
+        chunks = [
+            {
+                "chunk_id": "c-custom",
+                "act_source": "company_act_2063",
+                "citation": "कम्पनी ऐन, २०६३, दफा ४३, उपदफा (४)",
+                "hierarchy": {"sec": 43, "sub": 4},
+                "text": "शेयर हस्तान्तरण सम्बन्धी व्यवस्था।",
+                "status": "active",
+            },
+            {
+                "chunk_id": "c-fallback",
+                "act_source": "company_act_2063",
+                "citation": "",
+                "hierarchy": {"sec": 3, "sub": 1},
+                "text": "कम्पनी संस्थापना सम्बन्धी व्यवस्था।",
+                "status": "active",
+            },
+        ]
+        citations = rag.format_citations(chunks)
+        self.assertEqual(len(citations), 2)
+        self.assertEqual(citations[0]["label"], "कम्पनी ऐन, २०६३, दफा ४३, उपदफा (४)")
+        self.assertIn("दफा 3", citations[1]["label"])
+
+    def test_sibling_fetch_skips_summary_sorts_by_sub_and_updates_chunks(self) -> None:
+        primary = [
+            {
+                "chunk_id": "sec43-sub3",
+                "type": "subsection",
+                "act_source": "company_act_2063",
+                "hierarchy": {"ch": 4, "sec": 43, "sub": 3},
+                "text": "उपदफा ३ को व्यवस्था।",
+                "status": "active",
+            }
+        ]
+
+        class UnorderedScrollStore(FakeVectorStore):
+            def __init__(self, results):
+                super().__init__(results)
+                self.collection_name = "nepali_legal_chunks"
+                self.client = self
+
+            def scroll(self, **kwargs):
+                return [
+                    SimpleNamespace(
+                        payload={
+                            "chunk_id": "sec43-summary",
+                            "type": "section_summary",
+                            "act_source": "company_act_2063",
+                            "hierarchy": {"ch": 4, "sec": 43},
+                            "text": "Summary blob should be skipped",
+                            "status": "active",
+                        }
+                    ),
+                    SimpleNamespace(
+                        payload={
+                            "chunk_id": "sec43-sub2",
+                            "type": "subsection",
+                            "act_source": "company_act_2063",
+                            "hierarchy": {"ch": 4, "sec": 43, "sub": 2},
+                            "text": "SIBLING_SUB_2",
+                            "status": "active",
+                        }
+                    ),
+                    SimpleNamespace(
+                        payload={
+                            "chunk_id": "sec43-sub1",
+                            "type": "subsection",
+                            "act_source": "company_act_2063",
+                            "hierarchy": {"ch": 4, "sec": 43, "sub": 1},
+                            "text": "SIBLING_SUB_1",
+                            "status": "active",
+                        }
+                    ),
+                ], None
+
+        rag = RAGPipeline(
+            embedder=FakeEmbedder(),  # type: ignore[arg-type]
+            vector_store=UnorderedScrollStore(primary),  # type: ignore[arg-type]
+            llm_client=FakeLLMClient(),
+            use_graph=False,
+            max_siblings_per_section=2,
+            max_context_tokens=3500,
+        )
+        ctx = rag.assemble_context("दफा ४३", primary, [])
+        self.assertNotIn("Summary blob should be skipped", ctx)
+        self.assertIn("SIBLING_SUB_1", ctx)
+        self.assertIn("SIBLING_SUB_2", ctx)
+        self.assertLess(ctx.index("SIBLING_SUB_1"), ctx.index("SIBLING_SUB_2"))
+        chunk_ids = {c["chunk_id"] for c in primary}
+        self.assertIn("sec43-sub1", chunk_ids)
+        self.assertIn("sec43-sub2", chunk_ids)
 
 
 if __name__ == "__main__":

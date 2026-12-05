@@ -20,6 +20,12 @@ _SECTION_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_SUBSECTION_PATTERN = re.compile(
+    r"(?:दफा\s*([०-९\d]+)\s*(?:,?\s*(?:को\s*)?उपदफा\s*)?\(\s*([०-९\d]+)\s*\)"
+    r"|Section\s+(\d+)\s*(?:,?\s*sub-?section\s*)?\(\s*(\d+)\s*\))",
+    re.IGNORECASE,
+)
+
 _NEPALI_ACT_PATTERN = re.compile(
     r"([\u0900-\u097F]+(?:\s+[\u0900-\u097F]+){0,3}\s+(?:ऐन|नियमावली)(?:,?\s*[०-९\d]{4})?)"
 )
@@ -193,7 +199,7 @@ class VerificationLayer:
         acts: list[tuple[set[str], str | None]] = []
         candidates: list[str] = []
         for chunk in chunks:
-            for key in ("act_source", "act_name"):
+            for key in ("act_source", "act_name", "act_title"):
                 val = chunk.get(key)
                 if isinstance(val, str) and val.strip():
                     candidates.append(val.strip())
@@ -231,6 +237,9 @@ class VerificationLayer:
                 words.pop(0)
             if len(words) < 2 or words[0] in _NEPALI_GENERIC_PREFIXES:
                 continue
+            # Company Articles of Association ("... नियमावली" without a BS year) are not statutory Regulations
+            if words[-1] == "नियमावली" and not re.search(r"[०-९\d]{4}", phrase):
+                continue
             cleaned = " ".join(words)
             if cleaned not in seen:
                 seen.add(cleaned)
@@ -261,6 +270,74 @@ class VerificationLayer:
                 return True
         return False
 
+    @staticmethod
+    def _collect_grounded_subsections(
+        chunks: list[dict[str, Any]],
+    ) -> tuple[set[tuple[int, int]], set[int]]:
+        """
+        Return ``(grounded_pairs, secs_with_sub_chunks)`` from retrieved Provisions.
+        ``section_summary`` chunks have ``sec`` without ``sub`` so they do not
+        falsely ground specific subsection citations when subsection chunks exist.
+        """
+        pairs: set[tuple[int, int]] = set()
+        secs_with_subs: set[int] = set()
+        for chunk in chunks:
+            h = chunk.get("hierarchy") or {}
+            sec = _to_int_section(h.get("sec"))
+            sub = _to_int_section(h.get("sub"))
+            if sec is not None and sub is not None:
+                pairs.add((sec, sub))
+                secs_with_subs.add(sec)
+        return pairs, secs_with_subs
+
+    @staticmethod
+    def _extract_cited_subsections(answer: str) -> list[tuple[int, int, str]]:
+        """Extract ``(sec_int, sub_int, raw_citation)`` pairs from *answer* in order."""
+        seen: set[tuple[int, int]] = set()
+        cited: list[tuple[int, int, str]] = []
+        for match in _SUBSECTION_PATTERN.finditer(answer):
+            raw_sec = match.group(1) or match.group(3)
+            raw_sub = match.group(2) or match.group(4)
+            sec_num = nepali_to_int(raw_sec)
+            sub_num = nepali_to_int(raw_sub)
+            if sec_num is not None and sub_num is not None and (sec_num, sub_num) not in seen:
+                seen.add((sec_num, sub_num))
+                cited.append((sec_num, sub_num, match.group(0).strip()))
+        return cited
+
+    @staticmethod
+    def audit_claims(
+        answer: str,
+        chunks: list[dict[str, Any]],
+        llm_client: Any,
+    ) -> str | None:
+        """
+        Opt-in helper-LLM audit checking whether cited subsections match the
+        specific legal claims made in *answer*. Returns a warning string or None.
+        """
+        if not answer or not chunks or llm_client is None:
+            return None
+        context_lines = []
+        for c in chunks[:8]:
+            h = c.get("hierarchy") or {}
+            sec, sub = h.get("sec"), h.get("sub")
+            label = f"दफा {sec}({sub})" if sec and sub else f"दफा {sec}"
+            context_lines.append(f"[{label}] {(c.get('text') or '')[:350]}")
+        system_prompt = (
+            "You are a strict Nepali legal citation auditor. "
+            "Compare the answer's subsection citations (e.g., दफा 43(3) vs 43(4)) against the provided context. "
+            "If every citation matches the rule stated, reply ONLY with OK. "
+            "Otherwise, state the exact mismatch in one short Nepali/English sentence."
+        )
+        user_msg = "CONTEXT:\n" + "\n".join(context_lines) + "\n\nANSWER:\n" + answer
+        try:
+            verdict = (llm_client.generate(system_prompt, user_msg, temperature=0.0) or "").strip()
+            if not verdict or verdict.lstrip().startswith("[Error:") or verdict.upper() == "OK":
+                return None
+            return f"⚠️ Claim Verification Notice: {verdict}"
+        except (RuntimeError, ValueError, OSError, IndexError):
+            return None
+
     def verify(
         self,
         answer: str,
@@ -273,6 +350,7 @@ class VerificationLayer:
 
         inactive_provisions = self.check_temporal(provisions)
         grounded_sections = self._collect_grounded_sections(provisions, procedures)
+        grounded_subs, secs_with_subs = self._collect_grounded_subsections(provisions)
         grounded_acts = self._collect_grounded_acts(provisions, procedures)
 
         cited_pairs = self._extract_cited_sections(answer)
@@ -280,6 +358,10 @@ class VerificationLayer:
         ungrounded_citations = [
             raw for sec, raw in cited_pairs if sec not in grounded_sections
         ]
+
+        for sec, sub, raw in self._extract_cited_subsections(answer):
+            if sec in secs_with_subs and (sec, sub) not in grounded_subs:
+                ungrounded_citations.append(raw)
 
         cited_acts = self._extract_cited_acts(answer)
         for act in cited_acts:

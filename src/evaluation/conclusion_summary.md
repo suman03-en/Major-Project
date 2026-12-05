@@ -6,7 +6,7 @@ Based on the execution of the evaluation pipeline over the Nepal Company Act dat
 
 > [!TIP]
 > **Hybrid Retrieval is the clear winner.**
-> Across all K-values (K=1, 3, 5, 7, 10), the Hybrid method (which combines Dense and Sparse scores) consistently outperforms both individual methods.
+> Across all K-values (K=1, 3, 5, 7, 10), the Hybrid method (which combines Dense and Sparse scores) consistently outperforms both individual methods. 
 
 1. **Dense vs. Sparse**: 
    - **Dense Retrieval** (`BAAI/bge-m3` embeddings) performs significantly better than **Sparse Retrieval** (Lexical weights) in this specific Nepali legal domain context.

@@ -114,6 +114,8 @@ class LegalChunkEmbedder:
         sections: list[str] = []
 
         # ── Hierarchy labels ────────────────────────────────────────
+        if chunk.get("act_title"):
+            sections.append(f"ऐन: {chunk['act_title']}")
         if "ch_title" in hierarchy:
             sections.append(f"परिच्छेद: {hierarchy['ch_title']}")
         if "sec_title" in hierarchy:
@@ -191,12 +193,17 @@ class LegalChunkEmbedder:
             }
 
             # Carry optional fields when present.
-            if "provisos" in chunk:
-                payload["provisos"] = chunk["provisos"]
-            if "explanations" in chunk:
-                payload["explanations"] = chunk["explanations"]
-            if "refs" in chunk:
-                payload["refs"] = chunk["refs"]
+            for optional_key in (
+                "act_slug",
+                "act_title",
+                "citation",
+                "page",
+                "provisos",
+                "explanations",
+                "refs",
+            ):
+                if optional_key in chunk and chunk[optional_key] is not None:
+                    payload[optional_key] = chunk[optional_key]
 
             points.append(
                 {

@@ -57,6 +57,9 @@ class TextCleaner:
         text = re.sub(r'\(cid:\d+\)', '', text, flags=re.IGNORECASE)
         text = re.sub(r'CID\+\d+', '', text, flags=re.IGNORECASE)
 
+        # Strip intermediate page-marker lines if present
+        text = re.sub(r"^===\s*PAGE\s+\d+\s*===\s*$", "", text, flags=re.MULTILINE)
+
         # ── Standard Cleanup (OCR + digital) ─────────────────────────────
         # Remove the lawcommission header/footer URL
         text = re.sub(r"www\.lawcommission\.gov\.np", "", text, flags=re.IGNORECASE)
