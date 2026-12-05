@@ -11,6 +11,7 @@ import argparse
 import logging
 
 from src.config import get_settings, setup_logging
+from src.embedding.embedder import DEFAULT_MODEL_NAME
 from src.training.contrastive_dataset import (
     DEFAULT_RESERVED_SECTIONS,
     BGEM3HybridScorer,
@@ -99,7 +100,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--model",
         default=None,
-        help="Optional BGE-M3 model name or local path overriding Settings.EMBEDDING_MODEL.",
+        help=f"Optional BGE-M3 model name or local path (default: {DEFAULT_MODEL_NAME}).",
     )
     parser.add_argument(
         "--device",

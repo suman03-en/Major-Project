@@ -14,6 +14,7 @@ from src.evaluation.evaluate_bge_m3 import (
     compute_baseline_deltas,
     detect_device,
     evaluate_retrieval,
+    load_baseline_results,
     load_data,
     main,
 )
@@ -86,7 +87,8 @@ class TestEvaluateBgeM3(unittest.TestCase):
                     gold_path=gold_file,
                 )
 
-            expected_enriched = LegalChunkEmbedder._build_embedding_text(chunk)
+            expected_enriched = LegalChunkEmbedder.build_embedding_text(chunk)
+            self.assertEqual(LegalChunkEmbedder._build_embedding_text(chunk), expected_enriched)
             self.assertEqual(corpus[chunk["id"]], expected_enriched)
             self.assertEqual(len(queries), 1)
             self.assertEqual(list(queries.values()), ["कम्पनी संस्थापना कसले गर्न सक्छ?"])
@@ -222,7 +224,15 @@ class TestEvaluateBgeM3(unittest.TestCase):
 
             stdout_buf = io.StringIO()
             with (
-                patch("src.evaluation.evaluate_bge_m3.BGEM3FlagModel", return_value=stub_encoder) as mock_bgem3,
+                patch("src.embedding.embedder.BGEM3FlagModel", return_value=stub_encoder) as mock_bgem3,
+                patch(
+                    "src.evaluation.evaluate_bge_m3.LegalChunkEmbedder",
+                    wraps=LegalChunkEmbedder,
+                ) as mock_embedder_cls,
+                patch(
+                    "src.evaluation.evaluate_bge_m3.detect_device",
+                    return_value={"device": "cpu", "use_fp16": False, "batch_size": 8},
+                ),
                 patch.dict(os.environ, {"EMBEDDING_MODEL": "checkpoints/eval-from-settings"}),
                 redirect_stdout(stdout_buf),
             ):
@@ -244,7 +254,14 @@ class TestEvaluateBgeM3(unittest.TestCase):
                     ]
                 )
 
+            mock_embedder_cls.assert_called_once_with(
+                model_name="checkpoints/eval-from-settings",
+                device="cpu",
+                batch_size=8,
+                show_progress=False,
+            )
             self.assertEqual(mock_bgem3.call_args.args[0], "checkpoints/eval-from-settings")
+            self.assertEqual(mock_bgem3.call_args.kwargs["device"], "cpu")
             saved = json.loads(output_file.read_text(encoding="utf-8"))
             self.assertEqual(saved["config"]["embedding_model"], "checkpoints/eval-from-settings")
             self.assertTrue(saved["config"]["reranker_skipped"])
@@ -258,7 +275,7 @@ class TestEvaluateBgeM3(unittest.TestCase):
             # Explicit --model overrides Settings.EMBEDDING_MODEL
             output_override = tmp_path / "override_report.json"
             with (
-                patch("src.evaluation.evaluate_bge_m3.BGEM3FlagModel", return_value=stub_encoder) as mock_bgem3,
+                patch("src.embedding.embedder.BGEM3FlagModel", return_value=stub_encoder) as mock_bgem3,
                 patch.dict(os.environ, {"EMBEDDING_MODEL": "checkpoints/eval-from-settings"}),
                 redirect_stdout(io.StringIO()),
             ):
@@ -311,6 +328,87 @@ class TestEvaluateBgeM3(unittest.TestCase):
             cfg_legacy = detect_device()
         self.assertEqual(cfg_legacy["device"], "cuda")
         self.assertIn("4.0 GB", buf_legacy.getvalue())
+
+    def test_reranker_top_n_non_positive_raises_value_error(self) -> None:
+        encoder = _StubEncoder({"d1": ([1.0], {"a": 1.0}), "q0": ([1.0], {"a": 1.0})})
+        for invalid_n in (0, -5):
+            with self.assertRaisesRegex(ValueError, "reranker_top_n"):
+                evaluate_retrieval(
+                    {"d1": "d1"},
+                    {"q_0": "q0"},
+                    {"q_0": {"d1": 1}},
+                    encoder,
+                    reranker_top_n=invalid_n,
+                )
+            with self.assertRaisesRegex(ValueError, "reranker_top_n"):
+                main(["--top-n", str(invalid_n), "--skip-reranker"])
+
+    def test_missing_or_malformed_baseline_reports_clean_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            corpus_file = tmp_path / "company_act_2063_dataset.json"
+            corpus_file.write_text(
+                json.dumps(
+                    {
+                        "act_metadata": {"act_slug": "company_act_2063"},
+                        "chunks": [{"id": "doc_a", "type": "subsection", "hierarchy": {"sec": 3}, "text": "rule"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            gold_file = tmp_path / "gold_dataset.json"
+            gold_file.write_text(
+                json.dumps([{"query": "rule", "relevant_part_in_doc": "doc_a"}]),
+                encoding="utf-8",
+            )
+
+            missing_baseline = tmp_path / "missing_baseline.json"
+            with self.assertRaises(FileNotFoundError):
+                load_baseline_results(missing_baseline)
+
+            buf_missing = io.StringIO()
+            with redirect_stdout(buf_missing), self.assertRaises(SystemExit) as ctx_missing:
+                main(
+                    [
+                        "--corpus",
+                        str(corpus_file),
+                        "--gold",
+                        str(gold_file),
+                        "--baseline",
+                        str(missing_baseline),
+                        "--skip-reranker",
+                    ]
+                )
+            self.assertEqual(ctx_missing.exception.code, 1)
+            self.assertIn("ERROR:", buf_missing.getvalue())
+            self.assertIn("Baseline report not found", buf_missing.getvalue())
+
+            malformed_baseline = tmp_path / "malformed_baseline.json"
+            malformed_baseline.write_text("{not valid json", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Malformed baseline JSON"):
+                load_baseline_results(malformed_baseline)
+
+            buf_malformed = io.StringIO()
+            with redirect_stdout(buf_malformed), self.assertRaises(SystemExit) as ctx_malformed:
+                main(
+                    [
+                        "--corpus",
+                        str(corpus_file),
+                        "--gold",
+                        str(gold_file),
+                        "--baseline",
+                        str(malformed_baseline),
+                        "--skip-reranker",
+                    ]
+                )
+            self.assertEqual(ctx_malformed.exception.code, 1)
+            self.assertIn("ERROR:", buf_malformed.getvalue())
+            self.assertIn("Malformed baseline JSON", buf_malformed.getvalue())
+
+            bad_schema_baseline = tmp_path / "bad_schema_baseline.json"
+            bad_schema_baseline.write_text(json.dumps({"results": []}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Malformed baseline report"):
+                load_baseline_results(bad_schema_baseline)
 
 
 if __name__ == "__main__":

@@ -64,6 +64,27 @@ class TestM3LoraPresets(unittest.TestCase):
         with self.assertRaises(ValueError):
             resolve_preset("free_pilot", train_group_size=1)
 
+        with self.assertRaisesRegex(ValueError, "sub_batch_size"):
+            resolve_preset("free_pilot", sub_batch_size=0)
+
+        with self.assertRaisesRegex(ValueError, "sub_batch_size"):
+            resolve_preset("free_pilot", sub_batch_size=-1)
+
+        with self.assertRaisesRegex(ValueError, "warmup_ratio"):
+            resolve_preset("free_pilot", warmup_ratio=-0.1)
+
+        with self.assertRaisesRegex(ValueError, "warmup_ratio"):
+            resolve_preset("free_pilot", warmup_ratio=1.2)
+
+        # Boundary values should succeed
+        from dataclasses import replace
+
+        from src.training.m3_lora_trainer import _validate_preset
+
+        _validate_preset(replace(free, sub_batch_size=None))
+        self.assertAlmostEqual(resolve_preset("free_pilot", warmup_ratio=0.0).warmup_ratio, 0.0)
+        self.assertAlmostEqual(resolve_preset("free_pilot", warmup_ratio=1.0).warmup_ratio, 1.0)
+
 
 class TestFlagEmbeddingArgsAndDryRun(unittest.TestCase):
     def test_build_flagembedding_args_populates_real_m3_dataclasses(self) -> None:
@@ -157,6 +178,29 @@ class TestFlagEmbeddingArgsAndDryRun(unittest.TestCase):
             self.assertEqual(payload["lora_config"]["r"], 12)
             self.assertEqual(payload["lora_config"]["lora_alpha"], 24)
             self.assertEqual(payload["lora_config"]["target_modules"], ["query", "key", "value", "dense"])
+
+    def test_cli_dry_run_requires_and_validates_train_data(self) -> None:
+        from src.training.m3_lora_trainer import main
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            missing_file = Path(tmpdir) / "does_not_exist.jsonl"
+            with (
+                patch.object(sys, "argv", ["m3_lora_trainer.py", "--dry-run"]),
+                patch("sys.stderr", new_callable=io.StringIO),
+                self.assertRaises(SystemExit) as ctx,
+            ):
+                main()
+            self.assertEqual(ctx.exception.code, 2)
+
+            with (
+                patch.object(
+                    sys,
+                    "argv",
+                    ["m3_lora_trainer.py", "--dry-run", "--train-data", str(missing_file)],
+                ),
+                self.assertRaises(FileNotFoundError),
+            ):
+                main()
 
 
 class TestDistAndLoraWrapping(unittest.TestCase):
@@ -423,6 +467,92 @@ class TestMergeValidationAndTrainingPipeline(unittest.TestCase):
                 cli_result = main()
             self.assertEqual(cli_result["merged_output_dir"], str(cli_merged_dir))
             self.assertTrue(validate_merged_checkpoint_dir(cli_merged_dir)["valid"])
+
+            # --merge-only --no-unified-finetuning passes require_m3_heads=False
+            no_heads_dir = root / "merged_no_heads"
+            with patch(
+                "src.training.m3_lora_trainer.validate_merged_checkpoint_dir",
+                wraps=validate_merged_checkpoint_dir,
+            ) as mock_validate:
+                no_heads_argv = [
+                    "m3_lora_trainer.py",
+                    "--merge-only",
+                    "--no-unified-finetuning",
+                    "--adapter-dir",
+                    str(adapter_dir),
+                    "--base-model",
+                    str(base_dir),
+                    "--output-dir",
+                    str(no_heads_dir),
+                ]
+                with patch.object(sys, "argv", no_heads_argv), redirect_stdout(io.StringIO()):
+                    no_heads_result = main()
+                self.assertTrue(no_heads_result["validation"]["valid"])
+                mock_validate.assert_called_once_with(no_heads_dir, require_m3_heads=False)
+
+    def test_train_m3_lora_with_gradient_checkpointing_enabled_end_to_end(self) -> None:
+        import torch.distributed as dist
+
+        from src.training import train_m3_lora
+        from src.training.m3_lora_trainer import resolve_preset
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            base_dir = root / "tiny_base_m3"
+            _create_tiny_local_m3_base(base_dir)
+
+            train_file = root / "train.jsonl"
+            rows = [
+                {
+                    "query": "company act section",
+                    "pos": ["company act section share"],
+                    "neg": ["director transfer"],
+                },
+                {
+                    "query": "share transfer",
+                    "pos": ["share transfer section"],
+                    "neg": ["company director"],
+                },
+            ]
+            train_file.write_text(
+                "\n".join(json.dumps(r) for r in rows) + "\n",
+                encoding="utf-8",
+            )
+
+            adapter_dir = root / "adapter_gc"
+            merged_dir = root / "merged_gc"
+            preset = resolve_preset(
+                "free_pilot",
+                model_name_or_path=str(base_dir),
+                train_group_size=2,
+                query_max_len=16,
+                passage_max_len=24,
+                per_device_train_batch_size=1,
+                gradient_accumulation_steps=1,
+                num_train_epochs=1,
+                lora_r=4,
+                lora_alpha=8,
+                fp16=False,
+                gradient_checkpointing=True,
+                sub_batch_size=2,
+                logging_steps=1,
+                save_strategy="no",
+            )
+
+            try:
+                result = train_m3_lora(
+                    preset,
+                    train_data=[str(train_file)],
+                    output_dir=adapter_dir,
+                    merged_output_dir=merged_dir,
+                )
+            finally:
+                if dist.is_initialized():
+                    dist.destroy_process_group()
+
+            self.assertEqual(result["merged_output_dir"], str(merged_dir))
+            self.assertTrue(result["validation"]["valid"])
+            self.assertIn("train_loss", result["train_metrics"])
 
 
 if __name__ == "__main__":
