@@ -15,6 +15,7 @@ Usage:
 import logging
 import os
 import uuid
+from collections.abc import Mapping
 from typing import Any
 
 # Suppress noisy HuggingFace Hub logs during model download.
@@ -40,6 +41,22 @@ def resolve_embedding_model_name(model_name: str | None = None) -> str:
         return explicit
     configured = (get_settings().EMBEDDING_MODEL or "").strip()
     return configured or DEFAULT_MODEL_NAME
+
+
+def compute_lexical_score(
+    weights_1: Mapping[Any, float],
+    weights_2: Mapping[Any, float],
+) -> float:
+    """Compute sparse lexical dot-product score between two BGE-M3 token-weight maps."""
+    if len(weights_1) > len(weights_2):
+        weights_1, weights_2 = weights_2, weights_1
+    return float(
+        sum(
+            float(weight) * float(weights_2[token])
+            for token, weight in weights_1.items()
+            if token in weights_2
+        )
+    )
 
 
 class LegalChunkEmbedder:
@@ -87,6 +104,27 @@ class LegalChunkEmbedder:
     # Public API
     # ------------------------------------------------------------------
 
+    def encode(
+        self,
+        texts: list[str],
+        *,
+        batch_size: int | None = None,
+        max_length: int | None = None,
+        return_dense: bool = True,
+        return_sparse: bool = True,
+        return_colbert_vecs: bool = False,
+    ) -> dict[str, Any]:
+        """Encode texts via the underlying ``BGEM3FlagModel`` using embedder defaults."""
+        encode_kwargs: dict[str, Any] = {
+            "batch_size": batch_size if batch_size is not None else self.batch_size,
+            "return_dense": return_dense,
+            "return_sparse": return_sparse,
+            "return_colbert_vecs": return_colbert_vecs,
+        }
+        if max_length is not None:
+            encode_kwargs["max_length"] = max_length
+        return self.model.encode(texts, **encode_kwargs)
+
     def embed_texts(self, texts: list[str]) -> dict[str, Any]:
         """
         Encode a list of raw text strings into dense and sparse vectors.
@@ -97,19 +135,18 @@ class LegalChunkEmbedder:
             Contains 'dense_vecs' and 'lexical_weights'.
         """
         # BGEM3FlagModel.encode returns a dict with 'dense_vecs' and 'lexical_weights'
-        embeddings = self.model.encode(
+        return self.encode(
             texts,
             batch_size=self.batch_size,
             return_dense=True,
             return_sparse=True,
             return_colbert_vecs=False,
         )
-        return embeddings
 
     @staticmethod
-    def _build_embedding_text(chunk: dict[str, Any]) -> str:
+    def build_embedding_text(chunk: dict[str, Any]) -> str:
         """
-        Compose the **whole chunk** into a single embedding string by
+        Compose the **whole Provision** into a single embedding string by
         combining every available field:
 
         1. Hierarchy path  (परिच्छेद → दफा → उपदफा → खण्ड)
@@ -151,9 +188,14 @@ class LegalChunkEmbedder:
 
         return " | ".join(sections)
 
+    @staticmethod
+    def _build_embedding_text(chunk: dict[str, Any]) -> str:
+        """Backward-compatible alias for :meth:`build_embedding_text`."""
+        return LegalChunkEmbedder.build_embedding_text(chunk)
+
     def build_embedding_texts(self, chunks: list[dict[str, Any]]) -> list[str]:
-        """Compose context-enriched embedding strings for a list of chunks."""
-        return [self._build_embedding_text(chunk) for chunk in chunks]
+        """Compose context-enriched embedding strings for a list of Provisions."""
+        return [self.build_embedding_text(chunk) for chunk in chunks]
 
     def embed_chunks(
         self,
@@ -187,7 +229,7 @@ class LegalChunkEmbedder:
             return []
 
         # Build context-enriched texts for embedding.
-        texts = [self._build_embedding_text(chunk) for chunk in chunks]
+        texts = self.build_embedding_texts(chunks)
         embeddings = self.embed_texts(texts)
         dense_vecs = embeddings["dense_vecs"]
         sparse_vecs = embeddings["lexical_weights"]

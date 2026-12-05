@@ -92,12 +92,13 @@ class TestProvisionIndexAndValidation(unittest.TestCase):
             index = load_provision_index(tmpdir)
 
             self.assertEqual(len(index.provisions), 4)
+            self.assertEqual(index.total_provisions, 4)
             self.assertEqual(index.acts, ["company_act_2063"])
 
             sub1 = index.get("company_act_2063-2063-ch2-sec3-sub1")
             self.assertEqual(
                 sub1.embedding_text,
-                LegalChunkEmbedder._build_embedding_text(dataset["chunks"][1]),
+                LegalChunkEmbedder.build_embedding_text(dataset["chunks"][1]),
             )
             self.assertEqual(sub1.split_group_key, ("company_act_2063", "3"))
             self.assertEqual(sub1.sibling_group_key, ("company_act_2063", 2, "3", ""))
@@ -201,6 +202,31 @@ class TestProvisionIndexAndValidation(unittest.TestCase):
                 allow_summary_positives=True,
             )
             self.assertEqual(len(allowed), 1)
+
+    def test_load_positive_pairs_reports_1_based_line_number_on_malformed_jsonl(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dataset_path = Path(tmpdir) / "company_act_2063_dataset.json"
+            dataset_path.write_text(
+                json.dumps(_make_sample_act_dataset(), ensure_ascii=False),
+                encoding="utf-8",
+            )
+            index = load_provision_index(tmpdir)
+
+            bad_jsonl = Path(tmpdir) / "bad_pairs.jsonl"
+            bad_jsonl.write_text(
+                "\n"
+                + json.dumps(
+                    {
+                        "query": "मान्य प्रश्न",
+                        "positive_id": "company_act_2063-2063-ch2-sec3-sub1",
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n{broken json\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "line 3"):
+                load_positive_pairs(bad_jsonl, index)
 
 
 def _make_multi_section_corpus(num_extra_sections: int = 20) -> dict:
@@ -315,6 +341,25 @@ class TestSectionGroupedSplit(unittest.TestCase):
             custom_test_secs = {index.get(p.positive_id).split_group_key for p in custom.test}
             self.assertIn(("company_act_2063", "3"), custom_test_secs)
             self.assertIn(("other_act_2074", "3"), custom_test_secs)
+
+    def test_split_positive_pairs_fails_loudly_when_all_examples_are_reserved(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            (Path(tmpdir) / "company_act_2063_dataset.json").write_text(
+                json.dumps(_make_sample_act_dataset(), ensure_ascii=False),
+                encoding="utf-8",
+            )
+            index = load_provision_index(tmpdir)
+            pairs = validate_positive_pairs(
+                [
+                    {
+                        "query": "दफा ३ प्रश्न",
+                        "positive_id": "company_act_2063-2063-ch2-sec3-sub1",
+                    }
+                ],
+                index,
+            )
+            with self.assertRaisesRegex(ValueError, "reserved_sections"):
+                split_positive_pairs(pairs, index, reserved_sections=["company_act_2063:3"])
 
 
 class _StubHybridScorer:
@@ -511,6 +556,50 @@ class TestHardNegativeMining(unittest.TestCase):
         self.assertAlmostEqual(scores[0]["c1"], 1.0 * 0.9 + 0.3 * 0.4, places=5)
         self.assertAlmostEqual(scores[0]["c2"], 1.0 * 0.2 + 0.3 * 0.08, places=5)
 
+    def test_bge_m3_hybrid_scorer_defaults_to_base_model_and_invalidates_cache_on_text_change(self) -> None:
+        from src.config import get_settings
+        from src.embedding.embedder import DEFAULT_MODEL_NAME
+
+        mock_model = MagicMock()
+        mock_model.encode.side_effect = [
+            # First call: initial candidate_texts
+            {
+                "dense_vecs": np.array([[1.0, 0.0]], dtype=np.float32),
+                "lexical_weights": [{"10": 0.5}],
+            },
+            # Second call: query
+            {
+                "dense_vecs": np.array([[1.0, 0.0]], dtype=np.float32),
+                "lexical_weights": [{"10": 1.0}],
+            },
+            # Third call: updated candidate_texts with same candidate_ids must re-encode candidates!
+            {
+                "dense_vecs": np.array([[0.0, 1.0]], dtype=np.float32),
+                "lexical_weights": [{"20": 0.5}],
+            },
+            # Fourth call: query
+            {
+                "dense_vecs": np.array([[1.0, 0.0]], dtype=np.float32),
+                "lexical_weights": [{"10": 1.0}],
+            },
+        ]
+        with (
+            patch("src.embedding.embedder.BGEM3FlagModel", return_value=mock_model) as mock_bgem3,
+            patch.dict("os.environ", {"EMBEDDING_MODEL": "checkpoints/should-not-mine-with-tuned"}),
+        ):
+            get_settings.cache_clear()
+            scorer = BGEM3HybridScorer(device="cpu")
+            get_settings.cache_clear()
+
+        self.assertEqual(scorer.model_name, DEFAULT_MODEL_NAME)
+        mock_bgem3.assert_called_once_with(DEFAULT_MODEL_NAME, use_fp16=False, device="cpu")
+
+        first_scores = scorer.score_queries(["q"], ["c1"], ["original text"])
+        second_scores = scorer.score_queries(["q"], ["c1"], ["updated text"])
+        self.assertAlmostEqual(first_scores[0]["c1"], 1.15, places=5)
+        self.assertAlmostEqual(second_scores[0]["c1"], 0.0, places=5)
+        self.assertEqual(mock_model.encode.call_count, 4)
+
 
 class TestExportPipelineAndCLI(unittest.TestCase):
     def _write_realistic_fixture(self, root: Path) -> tuple[Path, Path]:
@@ -645,9 +734,10 @@ class TestExportPipelineAndCLI(unittest.TestCase):
             self.assertEqual(len(pilot_lines), 6)
             self.assertIn("Zero-leakage check", stdout_buf.getvalue())
 
-    def test_cli_default_bge_m3_scorer_uses_configured_model(self) -> None:
+    def test_cli_default_bge_m3_scorer_uses_base_model_and_allows_explicit_override(self) -> None:
         import src.cli.prepare_training_data as cli_mod
         from src.config import get_settings
+        from src.embedding.embedder import DEFAULT_MODEL_NAME
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -655,7 +745,7 @@ class TestExportPipelineAndCLI(unittest.TestCase):
             out_dir = root / "cli_m3_out"
 
             mock_model = MagicMock()
-            # First encode: 45 non-summary chunks; second encode: 45 queries
+
             def _fake_encode(texts, **kwargs):
                 n = len(texts)
                 return {
@@ -692,9 +782,44 @@ class TestExportPipelineAndCLI(unittest.TestCase):
                 cli_mod.main()
                 get_settings.cache_clear()
 
-            mock_bgem3.assert_called_once_with("checkpoints/cli-tuned-m3", use_fp16=False, device="cpu")
+            mock_bgem3.assert_called_once_with(DEFAULT_MODEL_NAME, use_fp16=False, device="cpu")
             self.assertTrue((out_dir / "train.jsonl").exists())
             self.assertTrue((out_dir / "pilot_train.jsonl").exists())
+
+            out_dir_override = root / "cli_m3_override"
+            with (
+                patch("src.embedding.embedder.BGEM3FlagModel", return_value=mock_model) as mock_bgem3_override,
+                patch.dict("os.environ", {"EMBEDDING_MODEL": "checkpoints/cli-tuned-m3"}),
+                patch.object(
+                    sys,
+                    "argv",
+                    [
+                        "prepare_training_data.py",
+                        "--input",
+                        str(pairs_path),
+                        "--output-dir",
+                        str(out_dir_override),
+                        "--datasets",
+                        str(dataset_dir),
+                        "--model",
+                        "checkpoints/explicit-mining-m3",
+                        "--device",
+                        "cpu",
+                        "--pilot-size",
+                        "5",
+                    ],
+                ),
+                redirect_stdout(StringIO()),
+            ):
+                get_settings.cache_clear()
+                cli_mod.main()
+                get_settings.cache_clear()
+
+            mock_bgem3_override.assert_called_once_with(
+                "checkpoints/explicit-mining-m3",
+                use_fp16=False,
+                device="cpu",
+            )
 
 
 if __name__ == "__main__":

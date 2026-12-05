@@ -23,11 +23,15 @@ from typing import Any, Protocol
 
 import numpy as np
 import torch
-from FlagEmbedding import BGEM3FlagModel
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 from src.config import get_settings
-from src.embedding.embedder import LegalChunkEmbedder, resolve_embedding_model_name
+from src.embedding.embedder import (
+    LegalChunkEmbedder,
+    compute_lexical_score,
+    resolve_embedding_model_name,
+)
+from src.utils import discover_dataset_files
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +39,6 @@ logger = logging.getLogger(__name__)
 # Configuration
 # ---------------------------------------------------------------------------
 RERANKER_MODEL_NAME = "BAAI/bge-reranker-v2-m3"
-EMBEDDING_MODEL_NAME = "BAAI/bge-m3"
 K_VALUES = [1, 3, 5, 7, 10]
 HYBRID_DENSE_WEIGHT = 1.0
 HYBRID_SPARSE_WEIGHT = 0.3
@@ -79,30 +82,16 @@ def resolve_corpus_paths(
     corpus_path: Path | str | None = None,
     extracted_jsons_dir: Path | str | None = None,
 ) -> list[Path]:
-    """Resolve one or more ``*_dataset.json`` corpus files."""
+    """Resolve one or more ``*_dataset.json`` Act datasets."""
     if corpus_path is not None:
-        explicit = Path(corpus_path)
-        if explicit.is_dir():
-            files = sorted(explicit.glob("*_dataset.json"))
-            if not files:
-                raise FileNotFoundError(f"No *_dataset.json files found in {explicit}")
-            return files
-        if not explicit.exists():
-            raise FileNotFoundError(f"Corpus file not found at {explicit}")
-        return [explicit]
+        return discover_dataset_files(corpus_path)
 
     base_dir = (
         Path(extracted_jsons_dir)
         if extracted_jsons_dir is not None
         else Path(get_settings().EXTRACTED_JSONS_DIR)
     )
-    files = sorted(base_dir.glob("*_dataset.json")) if base_dir.exists() else []
-    if not files:
-        fallback = base_dir / "company_act_2063_dataset.json"
-        if fallback.exists():
-            return [fallback]
-        raise FileNotFoundError(f"No *_dataset.json corpus files found in {base_dir}")
-    return files
+    return discover_dataset_files(base_dir)
 
 
 def load_data(
@@ -126,11 +115,11 @@ def load_data(
             data = json.load(f)
         for chunk in data.get("chunks", []):
             corpus[chunk["id"]] = (
-                LegalChunkEmbedder._build_embedding_text(chunk)
+                LegalChunkEmbedder.build_embedding_text(chunk)
                 if use_enriched_text
                 else chunk["text"]
             )
-    print(f"  Corpus loaded: {len(corpus)} chunks from {len(corpus_files)} file(s)")
+    print(f"  Corpus loaded: {len(corpus)} Provisions from {len(corpus_files)} Act dataset(s)")
 
     # --- Load Golden Dataset ---
     gold_ds_path = (
@@ -164,10 +153,10 @@ def load_data(
 
     if skipped:
         logger.warning(
-            "%d gold queries had doc IDs not found in corpus and were skipped in memory",
+            "%d gold queries had Provision IDs not found in corpus and were skipped in memory",
             len(skipped),
         )
-        print(f"  WARNING: {len(skipped)} queries had doc IDs not found in corpus (skipped in memory)")
+        print(f"  WARNING: {len(skipped)} queries had Provision IDs not found in corpus (skipped in memory)")
         for uid in skipped[:5]:
             print(f"    - {uid}")
         if len(skipped) > 5:
@@ -194,18 +183,6 @@ class RetrievalEncoder(Protocol):
 RerankFn = Callable[[str, list[str]], Sequence[float]]
 
 
-def _compute_lexical_score(
-    encoder: Any,
-    q_weights: dict[Any, float],
-    c_weights: dict[Any, float],
-) -> float:
-    """Compute sparse lexical matching score via encoder method or token dot product."""
-    scorer = getattr(encoder, "compute_lexical_matching_score", None)
-    if callable(scorer):
-        return float(scorer(q_weights, c_weights))
-    return float(sum(float(q_weights[k]) * float(c_weights[k]) for k in q_weights if k in c_weights))
-
-
 def evaluate_retrieval(
     corpus: dict[str, str],
     queries: dict[str, str],
@@ -223,6 +200,8 @@ def evaluate_retrieval(
     """Run Dense, Sparse, Hybrid, and optional Reranker evaluation over an abstract encoder."""
     if not corpus or not queries:
         raise ValueError("Corpus and queries must be non-empty for evaluation.")
+    if reranker_top_n <= 0:
+        raise ValueError(f"reranker_top_n must be > 0, got {reranker_top_n}.")
 
     corpus_ids = list(corpus.keys())
     corpus_texts = [corpus[cid] for cid in corpus_ids]
@@ -262,7 +241,7 @@ def evaluate_retrieval(
         q_weights = query_embeddings["lexical_weights"][q_idx]
         for c_idx, cid in enumerate(corpus_ids):
             c_weights = corpus_embeddings["lexical_weights"][c_idx]
-            sparse_run[qid][cid] = _compute_lexical_score(encoder, q_weights, c_weights)
+            sparse_run[qid][cid] = compute_lexical_score(q_weights, c_weights)
     sparse_metrics = compute_all_metrics(sparse_run, qrels, k_list)
 
     hybrid_run: dict[str, dict[str, float]] = collections.defaultdict(dict)
@@ -442,6 +421,33 @@ def rerank_pairs(tokenizer, model, query_text, doc_texts, hw_config, max_length=
 # ---------------------------------------------------------------------------
 # Baseline Comparison & Reporting
 # ---------------------------------------------------------------------------
+def load_baseline_results(baseline_path: Path | str) -> dict[str, dict[str, float]]:
+    """Load and validate a baseline evaluation report JSON file."""
+    path = Path(baseline_path)
+    if not path.exists():
+        raise FileNotFoundError(f"Baseline report not found at {path}")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Malformed baseline JSON in {path}: {exc}") from exc
+
+    if not isinstance(payload, dict):
+        raise TypeError(f"Malformed baseline report in {path}: expected a JSON object.")
+
+    results = payload.get("results", payload)
+    if not isinstance(results, dict) or not results:
+        raise ValueError(
+            f"Malformed baseline report in {path}: expected a non-empty 'results' mapping."
+        )
+    for method, metrics in results.items():
+        if not isinstance(metrics, dict):
+            raise TypeError(
+                f"Malformed baseline report in {path}: metrics for method {method!r} must be an object."
+            )
+    return results
+
+
 def compute_baseline_deltas(
     current_results: dict[str, dict[str, float]],
     baseline_results: dict[str, dict[str, float]],
@@ -534,7 +540,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--corpus",
         default=None,
-        help="Path to a *_dataset.json corpus file or directory (defaults to Settings.EXTRACTED_JSONS_DIR).",
+        help="Path to an Act *_dataset.json or directory (defaults to Settings.EXTRACTED_JSONS_DIR).",
     )
     parser.add_argument(
         "--gold",
@@ -567,7 +573,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--raw-text",
         action="store_true",
-        help="Use raw chunk['text'] instead of LegalChunkEmbedder._build_embedding_text(chunk).",
+        help="Use raw Provision 'text' instead of LegalChunkEmbedder.build_embedding_text(provision).",
     )
     return parser
 
@@ -585,6 +591,8 @@ def main(argv: Sequence[str] | None = None) -> dict[str, Any]:
     use_enriched_text = not args.raw_text
     skip_reranker = args.skip_reranker or SKIP_RERANKER
     reranker_top_n = args.top_n
+    if reranker_top_n <= 0:
+        raise ValueError(f"reranker_top_n must be > 0, got {reranker_top_n}.")
 
     print("=" * 60)
     print("  BGE-M3 Retrieval Evaluation Pipeline")
@@ -603,7 +611,8 @@ def main(argv: Sequence[str] | None = None) -> dict[str, Any]:
             gold_path=args.gold,
             use_enriched_text=use_enriched_text,
         )
-    except FileNotFoundError as exc:
+        baseline_results = load_baseline_results(args.baseline) if args.baseline else None
+    except (FileNotFoundError, TypeError, ValueError) as exc:
         print(f"  ERROR: {exc}")
         sys.exit(1)
 
@@ -611,12 +620,17 @@ def main(argv: Sequence[str] | None = None) -> dict[str, Any]:
         print("  ERROR: No valid evaluation queries matched the loaded corpus.")
         sys.exit(1)
 
-    print(f"  Corpus size: {len(corpus)} documents (enriched_text={use_enriched_text})")
+    print(f"  Corpus size: {len(corpus)} Provisions (enriched_text={use_enriched_text})")
     print(f"  Query count: {len(queries)} queries")
 
     # --- Load Embedding Model ---
     print(f"\n[3/6] Loading BGE-M3 embedding model: {embedding_model_name}")
-    model = BGEM3FlagModel(embedding_model_name, use_fp16=hw_config["use_fp16"])
+    model = LegalChunkEmbedder(
+        model_name=embedding_model_name,
+        device=hw_config["device"],
+        batch_size=hw_config["batch_size"],
+        show_progress=False,
+    )
 
     # --- Optional Reranker ---
     reranker_fn: RerankFn | None = None
@@ -657,11 +671,7 @@ def main(argv: Sequence[str] | None = None) -> dict[str, Any]:
 
     # --- Baseline Comparison ---
     delta_vs_baseline: dict[str, dict[str, float]] | None = None
-    if args.baseline:
-        baseline_path = Path(args.baseline)
-        with open(baseline_path, "r", encoding="utf-8") as f:
-            baseline_payload = json.load(f)
-        baseline_results = baseline_payload.get("results", baseline_payload)
+    if baseline_results is not None:
         delta_vs_baseline = compute_baseline_deltas(results_data, baseline_results)
 
     # --- Final Report & Save ---

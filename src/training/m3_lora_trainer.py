@@ -145,6 +145,10 @@ def _validate_preset(preset: TrainingPreset) -> None:
         raise ValueError("fp16 and bf16 cannot both be True.")
     if not preset.lora_target_modules:
         raise ValueError("lora_target_modules must be non-empty.")
+    if preset.sub_batch_size is not None and preset.sub_batch_size <= 0:
+        raise ValueError(f"sub_batch_size must be > 0 when provided, got {preset.sub_batch_size}.")
+    if not (0.0 <= preset.warmup_ratio <= 1.0):
+        raise ValueError(f"warmup_ratio must be in [0.0, 1.0], got {preset.warmup_ratio}.")
 
 
 def _find_free_port() -> int:
@@ -210,6 +214,8 @@ def apply_m3_lora(
         bias="none",
     )
     wrapped_encoder = get_peft_model(base_model["model"], lora_config)
+    if preset.gradient_checkpointing and hasattr(wrapped_encoder, "enable_input_require_grads"):
+        wrapped_encoder.enable_input_require_grads()
     base_model["model"] = wrapped_encoder
 
     head_trainable = 0
@@ -354,6 +360,7 @@ def merge_and_export_m3_checkpoint(
     colbert_dim: int = -1,
     trust_remote_code: bool = False,
     cache_dir: str | None = None,
+    require_m3_heads: bool = True,
     validate: bool = True,
 ) -> Path:
     """Load a saved LoRA adapter checkpoint, merge into base weights, and export standalone M3."""
@@ -406,7 +413,7 @@ def merge_and_export_m3_checkpoint(
     tokenizer.save_pretrained(str(out_path))
 
     if validate:
-        validate_merged_checkpoint_dir(out_path, require_m3_heads=True)
+        validate_merged_checkpoint_dir(out_path, require_m3_heads=require_m3_heads)
     return out_path
 
 
@@ -532,7 +539,7 @@ def train_m3_lora(
 
     if merge_after_train:
         resolved_merged = Path(merged_output_dir) if merged_output_dir else out_path / "merged"
-        merge_live_m3_model(model, tokenizer, resolved_merged, validate=True)
+        merge_live_m3_model(model, tokenizer, resolved_merged, validate=False)
         result["merged_output_dir"] = str(resolved_merged)
         result["validation"] = validate_merged_checkpoint_dir(
             resolved_merged,
@@ -835,15 +842,15 @@ def main(argv: Sequence[str] | None = None) -> dict[str, Any]:
     preset = _resolve_preset_from_args(args)
 
     if args.dry_run:
-        model_args = data_args = training_args = None
-        if args.train_data and all(Path(p).exists() for p in args.train_data):
-            model_args, data_args, training_args = build_flagembedding_args(
-                preset,
-                train_data=args.train_data,
-                output_dir=args.output_dir,
-                overwrite_output_dir=not args.no_overwrite,
-                resume_from_checkpoint=args.resume_from_checkpoint,
-            )
+        if not args.train_data:
+            parser.error("--train-data is required when using --dry-run.")
+        model_args, data_args, training_args = build_flagembedding_args(
+            preset,
+            train_data=args.train_data,
+            output_dir=args.output_dir,
+            overwrite_output_dir=not args.no_overwrite,
+            resume_from_checkpoint=args.resume_from_checkpoint,
+        )
         summary = build_training_config_summary(
             preset,
             train_data=args.train_data,
@@ -860,14 +867,19 @@ def main(argv: Sequence[str] | None = None) -> dict[str, Any]:
         if not args.adapter_dir:
             parser.error("--adapter-dir is required when using --merge-only.")
         merged_dir = args.merged_output_dir or args.output_dir
+        require_m3_heads = not args.no_unified_finetuning
         exported = merge_and_export_m3_checkpoint(
             adapter_dir=args.adapter_dir,
             output_dir=merged_dir,
             base_model_name_or_path=preset.model_name_or_path,
             colbert_dim=preset.colbert_dim,
-            validate=True,
+            require_m3_heads=require_m3_heads,
+            validate=False,
         )
-        validation = validate_merged_checkpoint_dir(exported)
+        validation = validate_merged_checkpoint_dir(
+            exported,
+            require_m3_heads=require_m3_heads,
+        )
         result = {
             "mode": "merge_only",
             "adapter_dir": str(args.adapter_dir),
@@ -878,7 +890,7 @@ def main(argv: Sequence[str] | None = None) -> dict[str, Any]:
         return result
 
     if not args.train_data:
-        parser.error("--train-data is required unless --dry-run or --merge-only is set.")
+        parser.error("--train-data is required unless --merge-only is set.")
 
     result = train_m3_lora(
         preset,
