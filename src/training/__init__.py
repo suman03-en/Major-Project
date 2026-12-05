@@ -1,4 +1,4 @@
-"""Contrastive dataset preparation, section-grouped splitting, and hard-negative mining."""
+"""Contrastive dataset preparation, section-grouped splitting, hard-negative mining, and BGE-M3 LoRA training."""
 
 from src.training.contrastive_dataset import (
     DEFAULT_RESERVED_SECTIONS,
@@ -18,9 +18,25 @@ from src.training.contrastive_dataset import (
     subsample_pilot_pairs,
     validate_positive_pairs,
 )
+from src.training.m3_lora_trainer import (
+    PRESETS,
+    TrainingPreset,
+    apply_m3_lora,
+    build_arg_parser,
+    build_flagembedding_args,
+    build_training_config_summary,
+    ensure_single_process_dist,
+    main,
+    merge_and_export_m3_checkpoint,
+    merge_live_m3_model,
+    resolve_preset,
+    train_m3_lora,
+    validate_merged_checkpoint_dir,
+)
 
 __all__ = [
     "DEFAULT_RESERVED_SECTIONS",
+    "PRESETS",
     "BGEM3HybridScorer",
     "HybridScorer",
     "LexicalFallbackScorer",
@@ -29,11 +45,23 @@ __all__ = [
     "ProvisionIndex",
     "ProvisionRecord",
     "SplitResult",
+    "TrainingPreset",
+    "apply_m3_lora",
+    "build_arg_parser",
     "build_contrastive_dataset",
+    "build_flagembedding_args",
+    "build_training_config_summary",
+    "ensure_single_process_dist",
     "load_positive_pairs",
     "load_provision_index",
+    "main",
+    "merge_and_export_m3_checkpoint",
+    "merge_live_m3_model",
     "mine_hard_negatives",
+    "resolve_preset",
     "split_positive_pairs",
     "subsample_pilot_pairs",
+    "train_m3_lora",
+    "validate_merged_checkpoint_dir",
     "validate_positive_pairs",
 ]
