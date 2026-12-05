@@ -145,6 +145,7 @@ def main() -> None:
         return
 
     embedder = LegalChunkEmbedder()
+    logger.info("Using embedding model: %s", embedder.model_name)
 
     # ── 3. Embed & upsert each dataset ──────────────────────────────────
     total_points = 0
@@ -175,6 +176,7 @@ def main() -> None:
     print("\n" + "=" * 60)
     print("  INGESTION COMPLETE")
     print("=" * 60)
+    print(f"  Embedding model : {embedder.model_name}")
     print(f"  Acts ingested   : {len(datasets)}")
     print(f"  Points upserted : {total_points}")
     print(f"  Collection      : {info['name']}")

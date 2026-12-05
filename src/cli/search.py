@@ -23,7 +23,7 @@ from src.config import get_settings, setup_logging
 # ---------------------------------------------------------------------------
 # Project imports
 # ---------------------------------------------------------------------------
-from src.embedding.embedder import LegalChunkEmbedder
+from src.embedding.embedder import LegalChunkEmbedder, resolve_embedding_model_name
 from src.embedding.reranker import CrossEncoderReranker
 from src.embedding.vector_store import QdrantVectorStore
 
@@ -260,10 +260,11 @@ def main() -> None:
     args = parser.parse_args()
 
     # ── Initialize embedder ─────────────────────────────────────────────
-    print("\n  Loading BAAI/bge-m3 embedder... (first run downloads ~2 GB)")
+    active_model = resolve_embedding_model_name()
+    print(f"\n  Loading embedder ({active_model})...")
     embedder = LegalChunkEmbedder(show_progress=False)
     store = QdrantVectorStore(url=args.qdrant_url)
-    print("  Embedder ready.")
+    print(f"  Embedder ready ({embedder.model_name}).")
 
     # ── Initialize cross-encoder reranker ───────────────────────────────
     reranker: CrossEncoderReranker | None = None

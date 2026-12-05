@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     LLM_RETRY_MAX_WAIT_SECONDS: float = 60.0
     OLLAMA_HOST: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen2.5:3b"
+    EMBEDDING_MODEL: str = "BAAI/bge-m3"
     ENABLE_RERANK: bool = True
     ENABLE_CLAIM_VERIFICATION: bool = True
     USE_GRAPH: bool = False

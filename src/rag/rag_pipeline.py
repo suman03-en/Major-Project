@@ -26,7 +26,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from src.config import get_settings
-from src.embedding.embedder import LegalChunkEmbedder
+from src.embedding.embedder import LegalChunkEmbedder, resolve_embedding_model_name
 from src.embedding.reranker import CrossEncoderReranker
 from src.embedding.vector_store import QdrantVectorStore
 from src.knowledge_base.graph_store import Neo4jGraphStore
@@ -182,7 +182,7 @@ class RAGPipeline:
         if embedder is not None:
             self.embedder = embedder
         else:
-            logger.info("Loading BGE-M3 embedder...")
+            logger.info("Loading embedder (%s)...", resolve_embedding_model_name())
             self.embedder = LegalChunkEmbedder(show_progress=False)
 
         # --- Vector store ---
