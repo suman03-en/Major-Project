@@ -5,6 +5,8 @@ Contains common helpers used across extraction, embedding, and knowledge_base mo
 """
 
 import re
+from collections.abc import Sequence
+from pathlib import Path
 
 # Nepali ↔ English digit translation table
 NEPALI_DIGITS = '०१२३४५६७८९'
@@ -47,4 +49,40 @@ def get_ollama_installed_models(host: str) -> list[str]:
 def is_ollama_available(host: str) -> bool:
     """Check if local Ollama server is running and accessible."""
     return len(get_ollama_installed_models(host)) > 0
+
+
+def discover_dataset_files(
+    datasets_or_dir: Path | str | Sequence[Path | str],
+    *,
+    pattern: str = "*_dataset.json",
+) -> list[Path]:
+    """Resolve one or more Act dataset paths or directories into sorted, deduplicated file paths."""
+    if isinstance(datasets_or_dir, (str, Path)):
+        targets = [Path(datasets_or_dir)]
+    else:
+        targets = [Path(p) for p in datasets_or_dir]
+
+    resolved: list[Path] = []
+    seen: set[Path] = set()
+    for target in targets:
+        if not target.exists():
+            raise FileNotFoundError(f"Act dataset path does not exist: {target}")
+        if target.is_dir():
+            files = sorted(target.glob(pattern))
+            if not files:
+                raise FileNotFoundError(f"No {pattern} Act datasets found in directory: {target}")
+            candidates = files
+        else:
+            candidates = [target]
+
+        for filepath in candidates:
+            norm = filepath.resolve()
+            if norm not in seen:
+                seen.add(norm)
+                resolved.append(filepath)
+
+    if not resolved:
+        raise FileNotFoundError("No Act dataset files provided or discovered.")
+    return resolved
+
 

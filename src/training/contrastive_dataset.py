@@ -2,7 +2,7 @@
 
 Builds leak-free, Section-grouped FlagEmbedding M3 datasets from externally
 prepared ``(query, positive_id)`` pairs, formatting all passages identically to
-Qdrant ingestion via ``LegalChunkEmbedder._build_embedding_text``.
+Qdrant ingestion via ``LegalChunkEmbedder.build_embedding_text``.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import math
 import random
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -20,7 +20,12 @@ from typing import Any, Protocol
 import numpy as np
 
 from src.config import get_settings
-from src.embedding.embedder import LegalChunkEmbedder, resolve_embedding_model_name
+from src.embedding.embedder import (
+    DEFAULT_MODEL_NAME,
+    LegalChunkEmbedder,
+    compute_lexical_score,
+)
+from src.utils import discover_dataset_files
 
 PREAMBLE_GROUP_KEY = "__preamble__"
 DEFAULT_RESERVED_SECTIONS: tuple[str, ...] = (
@@ -59,7 +64,7 @@ class ProvisionIndex:
     provisions: dict[str, ProvisionRecord]
     acts: list[str]
     siblings_by_group: dict[tuple[str, Any, str, str], list[str]]
-    total_chunks: int
+    total_provisions: int
     summary_count: int
 
     def get(self, provision_id: str) -> ProvisionRecord:
@@ -82,37 +87,6 @@ class PositivePair:
     positive_id: str
     relevant_ids: tuple[str, ...] = ()
     query_type: str | None = None
-
-
-def _resolve_dataset_files(datasets_or_dir: Path | str | Sequence[Path | str]) -> list[Path]:
-    """Resolve a directory or explicit sequence of files/directories into ``*_dataset.json`` paths."""
-    if isinstance(datasets_or_dir, (str, Path)):
-        targets = [Path(datasets_or_dir)]
-    else:
-        targets = [Path(p) for p in datasets_or_dir]
-
-    resolved: list[Path] = []
-    seen: set[Path] = set()
-    for target in targets:
-        if not target.exists():
-            raise FileNotFoundError(f"Dataset path does not exist: {target}")
-        if target.is_dir():
-            files = sorted(target.glob("*_dataset.json"))
-            if not files:
-                raise FileNotFoundError(f"No *_dataset.json files found in directory: {target}")
-            candidates = files
-        else:
-            candidates = [target]
-
-        for filepath in candidates:
-            norm = filepath.resolve()
-            if norm not in seen:
-                seen.add(norm)
-                resolved.append(filepath)
-
-    if not resolved:
-        raise FileNotFoundError("No dataset files provided or discovered.")
-    return resolved
 
 
 def _build_group_keys(
@@ -139,7 +113,7 @@ def _build_group_keys(
 
 def load_provision_index(datasets_or_dir: Path | str | Sequence[Path | str]) -> ProvisionIndex:
     """Discover and index Provisions from extracted Act JSON datasets."""
-    files = _resolve_dataset_files(datasets_or_dir)
+    files = discover_dataset_files(datasets_or_dir)
     provisions: dict[str, ProvisionRecord] = {}
     siblings_by_group: dict[tuple[str, Any, str, str], list[str]] = {}
     acts_seen: set[str] = set()
@@ -156,10 +130,10 @@ def load_provision_index(datasets_or_dir: Path | str | Sequence[Path | str]) -> 
 
         for idx, chunk in enumerate(data["chunks"]):
             if not isinstance(chunk, dict):
-                raise TypeError(f"Invalid chunk at index {idx} in {filepath}: expected object.")
+                raise TypeError(f"Invalid Provision entry at index {idx} in {filepath}: expected object.")
             pid = chunk.get("id")
             if not isinstance(pid, str) or not pid.strip():
-                raise ValueError(f"Chunk at index {idx} in {filepath} is missing a valid 'id'.")
+                raise ValueError(f"Provision at index {idx} in {filepath} is missing a valid 'id'.")
             if pid in provisions:
                 raise ValueError(f"Duplicate Provision ID {pid!r} encountered in {filepath}.")
             if "text" not in chunk or not isinstance(chunk["text"], str):
@@ -173,7 +147,7 @@ def load_provision_index(datasets_or_dir: Path | str | Sequence[Path | str]) -> 
                 summary_count += 1
 
             split_key, sibling_key = _build_group_keys(act_slug, chunk)
-            embedding_text = LegalChunkEmbedder._build_embedding_text(chunk)
+            embedding_text = LegalChunkEmbedder.build_embedding_text(chunk)
 
             record = ProvisionRecord(
                 id=pid,
@@ -190,13 +164,13 @@ def load_provision_index(datasets_or_dir: Path | str | Sequence[Path | str]) -> 
                 siblings_by_group.setdefault(sibling_key, []).append(pid)
 
     if not provisions:
-        raise ValueError("Loaded datasets contain zero Provisions.")
+        raise ValueError("Loaded Act datasets contain zero Provisions.")
 
     return ProvisionIndex(
         provisions=provisions,
         acts=sorted(acts_seen),
         siblings_by_group=siblings_by_group,
-        total_chunks=len(provisions),
+        total_provisions=len(provisions),
         summary_count=summary_count,
     )
 
@@ -207,7 +181,7 @@ def validate_positive_pairs(
     *,
     allow_summary_positives: bool = False,
 ) -> list[PositivePair]:
-    """Validate external positive-pair records against the loaded Provision index."""
+    """Validate external positive-pair examples against the loaded Provision index."""
     if not rows:
         raise ValueError("Input positive pairs are empty.")
 
@@ -288,14 +262,26 @@ def load_positive_pairs(
     if not filepath.exists():
         raise FileNotFoundError(f"Positive pairs file not found: {filepath}")
 
-    raw_text = filepath.read_text(encoding="utf-8").strip()
-    if not raw_text:
+    raw_text = filepath.read_text(encoding="utf-8")
+    if not raw_text.strip():
         raise ValueError(f"Positive pairs file is empty: {filepath}")
 
     if filepath.suffix.lower() == ".jsonl":
-        rows = [json.loads(line) for line in raw_text.splitlines() if line.strip()]
+        rows = []
+        for line_no, line in enumerate(raw_text.splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"Malformed JSON in {filepath} at line {line_no}: {exc.msg} (col {exc.colno})."
+                ) from exc
     else:
-        parsed = json.loads(raw_text)
+        try:
+            parsed = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Malformed JSON in {filepath}: {exc.msg} (col {exc.colno}).") from exc
         if not isinstance(parsed, list):
             raise ValueError(f"Expected JSON array in {filepath}, got {type(parsed).__name__}.")
         rows = parsed
@@ -371,6 +357,10 @@ def split_positive_pairs(
     rng.shuffle(shuffled_remaining)
 
     n_rem = len(shuffled_remaining)
+    if n_rem == 0:
+        raise ValueError(
+            "All positive examples fall into reserved_sections; no non-reserved Sections remain for the train split."
+        )
     n_val = round(n_rem * val_ratio) if val_ratio > 0 else 0
     n_test = round(n_rem * test_ratio) if test_ratio > 0 else 0
 
@@ -458,13 +448,13 @@ class LexicalFallbackScorer:
         candidate_ids: Sequence[str],
         candidate_texts: Sequence[str],
     ) -> list[dict[str, float]]:
-        n_docs = max(len(candidate_texts), 1)
+        n_provisions = max(len(candidate_texts), 1)
         doc_tokens: list[Counter[str]] = [Counter(_tokenize_unicode(t)) for t in candidate_texts]
         df: Counter[str] = Counter()
         for counts in doc_tokens:
             df.update(counts.keys())
 
-        idf = {tok: math.log((n_docs + 1.0) / (freq + 1.0)) + 1.0 for tok, freq in df.items()}
+        idf = {tok: math.log((n_provisions + 1.0) / (freq + 1.0)) + 1.0 for tok, freq in df.items()}
 
         results: list[dict[str, float]] = []
         for query in queries:
@@ -486,13 +476,6 @@ class LexicalFallbackScorer:
         return results
 
 
-def _lexical_dot(lw1: dict[str, float], lw2: dict[str, float]) -> float:
-    """Compute dot product between two BGE-M3 sparse lexical weight dicts."""
-    if len(lw1) > len(lw2):
-        lw1, lw2 = lw2, lw1
-    return float(sum(weight * lw2[tok] for tok, weight in lw1.items() if tok in lw2))
-
-
 class BGEM3HybridScorer:
     """Hybrid Dense + Sparse scorer backed by ``LegalChunkEmbedder``."""
 
@@ -507,7 +490,10 @@ class BGEM3HybridScorer:
         dense_weight: float = 1.0,
         sparse_weight: float = 0.3,
     ) -> None:
-        self.model_name = resolve_embedding_model_name(model_name)
+        resolved_model = (model_name or "").strip() or (
+            embedder.model_name if embedder is not None else DEFAULT_MODEL_NAME
+        )
+        self.model_name = resolved_model
         self._embedder = embedder or LegalChunkEmbedder(
             model_name=self.model_name,
             device=device,
@@ -516,7 +502,7 @@ class BGEM3HybridScorer:
         )
         self.dense_weight = dense_weight
         self.sparse_weight = sparse_weight
-        self._cached_cand_key: tuple[str, ...] | None = None
+        self._cached_cand_key: tuple[tuple[str, ...], tuple[str, ...]] | None = None
         self._cached_cand_dense: np.ndarray | None = None
         self._cached_cand_lex: list[dict[str, float]] | None = None
 
@@ -526,10 +512,14 @@ class BGEM3HybridScorer:
         candidate_ids: Sequence[str],
         candidate_texts: Sequence[str],
     ) -> list[dict[str, float]]:
+        if len(candidate_ids) != len(candidate_texts):
+            raise ValueError(
+                f"candidate_ids ({len(candidate_ids)}) and candidate_texts ({len(candidate_texts)}) must have the same length."
+            )
         if not queries or not candidate_ids:
             return [{} for _ in queries]
 
-        cand_key = tuple(candidate_ids)
+        cand_key = (tuple(candidate_ids), tuple(candidate_texts))
         if self._cached_cand_key != cand_key:
             cand_emb = self._embedder.embed_texts(list(candidate_texts))
             self._cached_cand_key = cand_key
@@ -551,7 +541,7 @@ class BGEM3HybridScorer:
             row_scores: dict[str, float] = {}
             for c_idx, cid in enumerate(candidate_ids):
                 d_score = float(dense_matrix[q_idx, c_idx])
-                s_score = _lexical_dot(q_lw, self._cached_cand_lex[c_idx])
+                s_score = compute_lexical_score(q_lw, self._cached_cand_lex[c_idx])
                 row_scores[cid] = self.dense_weight * d_score + self.sparse_weight * s_score
             results.append(row_scores)
         return results
@@ -559,7 +549,7 @@ class BGEM3HybridScorer:
 
 @dataclass(frozen=True)
 class MinedExample:
-    """FlagEmbedding M3 contrastive training record with provenance metadata."""
+    """FlagEmbedding M3 contrastive training example with provenance metadata."""
 
     query: str
     pos: list[str]
@@ -767,6 +757,11 @@ def _write_m3_jsonl(path: Path, examples: Sequence[MinedExample]) -> None:
     path.write_text(content, encoding="utf-8")
 
 
+def _format_section_groups(sections: Iterable[tuple[str, str]]) -> list[str]:
+    """Format ``(act_slug, sec)`` group keys into canonical ``act:sec`` strings."""
+    return [f"{act}:{sec}" for act, sec in sections]
+
+
 def _summarize_split(
     examples: Sequence[MinedExample],
     sections: Sequence[tuple[str, str]],
@@ -778,7 +773,7 @@ def _summarize_split(
     return {
         "count": count,
         "unique_sections": len(sections),
-        "sections": [f"{act}:{sec}" for act, sec in sections],
+        "sections": _format_section_groups(sections),
         "min_negs": min(neg_counts) if neg_counts else 0,
         "avg_negs": round(sum(neg_counts) / count, 3) if count else 0.0,
         "max_negs": max(neg_counts) if neg_counts else 0,
@@ -912,7 +907,7 @@ def build_contrastive_dataset(
         },
         "corpus": {
             "acts": index.acts,
-            "total_provisions": index.total_chunks,
+            "total_provisions": index.total_provisions,
             "non_summary_provisions": len(eligible_corpus_ids),
             "excluded_summary_provisions": index.summary_count,
         },
@@ -927,9 +922,9 @@ def build_contrastive_dataset(
             "pilot_train": _summarize_split(pilot_mined, pilot_sections),
         },
         "held_out": {
-            "reserved_sections_matched": [f"{a}:{s}" for a, s in split.reserved_sections_matched],
-            "val_sections": [f"{a}:{s}" for a, s in split.val_sections],
-            "test_sections": [f"{a}:{s}" for a, s in split.test_sections],
+            "reserved_sections_matched": _format_section_groups(split.reserved_sections_matched),
+            "val_sections": _format_section_groups(split.val_sections),
+            "test_sections": _format_section_groups(split.test_sections),
         },
         "leakage_check": {
             "zero_section_overlap": (
@@ -937,9 +932,9 @@ def build_contrastive_dataset(
                 and train_sec_set.isdisjoint(test_sec_set)
                 and val_sec_set.isdisjoint(test_sec_set)
             ),
-            "train_val_overlap": [f"{a}:{s}" for a, s in sorted(train_sec_set & val_sec_set)],
-            "train_test_overlap": [f"{a}:{s}" for a, s in sorted(train_sec_set & test_sec_set)],
-            "val_test_overlap": [f"{a}:{s}" for a, s in sorted(val_sec_set & test_sec_set)],
+            "train_val_overlap": _format_section_groups(sorted(train_sec_set & val_sec_set)),
+            "train_test_overlap": _format_section_groups(sorted(train_sec_set & test_sec_set)),
+            "val_test_overlap": _format_section_groups(sorted(val_sec_set & test_sec_set)),
         },
         "artifacts": {
             "train": str(train_file),
