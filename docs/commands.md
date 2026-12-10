@@ -1,6 +1,6 @@
 # Project Commands Reference
 
-All commands for running, developing, testing, and maintaining the **Nepali Legal RAG** system.
+All commands for running, developing, testing, and maintaining the **Nepali Legal RAG (`Bizzguide`)** system.
 
 ---
 
@@ -13,17 +13,17 @@ uv venv .venv --python 3.12
 uv pip install -r requirements-dev.txt --index-strategy unsafe-best-match
 ```
 
-Run the **FastAPI Web UI** locally:
+Run the **Bizzguide FastAPI Web UI** locally (`http://localhost:8000`):
 
 ```powershell
 .\.venv\Scripts\uvicorn.exe web.main:app --reload
 ```
 
-Run the **Interactive Agent CLI** or **Numbered Menu**:
+Run the **Numbered Interactive Menu** or **Interactive Agent CLI**:
 
 ```powershell
-.\.venv\Scripts\python.exe -m src.cli.rag_chat
 .\.venv\Scripts\python.exe -m src.cli.menu
+.\.venv\Scripts\python.exe -m src.cli.rag_chat
 ```
 
 ---
@@ -69,16 +69,21 @@ Uses [`Dockerfile.gpu`](../Dockerfile.gpu) (`nvidia/cuda:12.1.0-runtime-ubuntu22
 # Build GPU OCR image (cached CUDA layer after first build)
 docker compose --profile gpu build ocr
 
-# Extract all PDFs in input_pdfs/ (auto-routes + garbled-text OCR fallback)
+# Extract all PDFs in input_pdfs/ (3-way router + garbled-text Surya OCR fallback)
 docker compose --profile gpu run --rm ocr python -m src.cli.pdf_extractor
 
 # Force 300 DPI Surya OCR on every page (saves raw text to extracted_texts/ + JSON to extracted_jsons/)
 docker compose --profile gpu run --rm ocr python -m src.cli.pdf_extractor --force-ocr
 
+# Extract only specific Act(s) or overwrite existing outputs
+docker compose --profile gpu run --rm ocr python -m src.cli.pdf_extractor --act company_act_2063 --reextract
+
 # Re-parse saved extracted_texts/*.txt -> JSON without re-running GPU OCR (< 1s)
 python -m src.cli.pdf_extractor --from-text
 
-# Optional: run targeted LLM boundary repair on any flagged missing-section windows
+# Optional: control front-matter metadata extraction & boundary repair
+python -m src.cli.pdf_extractor --from-text --metadata-pages 3 --refresh-metadata
+python -m src.cli.pdf_extractor --from-text --no-llm-metadata
 python -m src.cli.pdf_extractor --from-text --llm-repair
 
 # Interactive menu on GPU
@@ -87,39 +92,101 @@ docker compose --profile gpu run --rm -it ocr python -m src.cli.menu
 
 ---
 
-## 4. Pipeline Ingestion & Evaluation CLIs
+## 4. Pipeline Ingestion, NER, Search & Evaluation CLIs
 
 Run inside Docker (`docker compose exec rag ...`) or locally (`.\.venv\Scripts\python.exe ...`):
 
+### Qdrant Ingestion (`src.cli.ingest`)
 ```powershell
-# 1. Extract & clean PDFs -> extracted_jsons/
-python -m src.cli.pdf_extractor --force-ocr
-
-# 2. Embed Provisions (BGE-M3 dense + sparse) & upsert into Qdrant
+# Embed & upsert changed *_dataset.json Acts (uses .ingest_manifest.json SHA-256 cache)
 python -m src.cli.ingest
 
-# 3. Extract procedural entities (NER) from JSON -> ner_outputs/
+# Force re-embed unchanged datasets or drop & recreate collection
+python -m src.cli.ingest --force
+python -m src.cli.ingest --recreate
+python -m src.cli.ingest --qdrant-url http://localhost:6333
+```
+
+### NER Extraction (`src.cli.extract_ner`)
+```powershell
+# Preview ClauseFilter statistics without making any LLM calls
+python -m src.cli.extract_ner -i extracted_jsons/company_act_2063_dataset.json --filter-only
+
+# Auto-select local Ollama if running, else configured OpenAI-compatible API LLM
 python -m src.cli.extract_ner -i extracted_jsons/company_act_2063_dataset.json
 
-# 4. Ingest NER Procedures into Neo4j
+# Force OpenAI-compatible API LLM (uses LLM_NER_MODEL or LLM_MODEL unless --llm-model is passed)
+python -m src.cli.extract_ner -i extracted_jsons/company_act_2063_dataset.json --provider llm --llm-model gemini-3.5-flash-lite --delay 1.0
+
+# Force local Ollama (defaults to OLLAMA_MODEL / OLLAMA_HOST)
+python -m src.cli.extract_ner -i extracted_jsons/company_act_2063_dataset.json --provider ollama --ollama-model qwen2.5:3b --ollama-host http://localhost:11434
+
+# Enable contiguous sub-clause context windowing, custom output path, or test batch limit
+python -m src.cli.extract_ner -i extracted_jsons/company_act_2063_dataset.json --provider llm --use-windowing --batch-size 20 -o ner_outputs/sample_ner.json
+```
+
+### Neo4j Graph Ingestion & Query (`src.cli.ingest_graph`, `src.cli.query_graph`)
+```powershell
+# Ingest all NER JSON outputs from ner_outputs/ into Neo4j
 python -m src.cli.ingest_graph
 
-# 5. Test raw hybrid retrieval + reranker
-python -m src.cli.search
+# Clear graph first or ingest a specific file
+python -m src.cli.ingest_graph --clear
+python -m src.cli.ingest_graph -i ner_outputs/ner_results_company_act_2063_dataset.json
 
-# 6. Test Neo4j procedural graph queries
+# Query Neo4j Procedures interactively or one-shot (processes, steps <name>, docs <name>, offices <name>, stats, cypher <query>)
 python -m src.cli.query_graph
+python -m src.cli.query_graph --query "processes"
+```
 
-# 7. Evaluate retrieval metrics (MRR, NDCG) & end-to-end Legal QA citations
+### Vector Search & Agentic RAG Chat (`src.cli.search`, `src.cli.rag_chat`)
+```powershell
+# Raw hybrid search + optional cross-encoder reranking
+python -m src.cli.search
+python -m src.cli.search -q "कम्पनी दर्ता" --type hybrid --top-k 10 --act company_act_2063_dataset
+python -m src.cli.search -q "दफा ४३" --no-rerank
+
+# Interactive or one-shot Agentic RAG Chat
+python -m src.cli.rag_chat
+python -m src.cli.rag_chat -q "कम्पनी दर्ता कसरी गर्ने?" --rerank --show-context
+python -m src.cli.rag_chat -q "दफा १६६ मा के व्यवस्था छ?" --no-graph --top-k 10 --type hybrid
+```
+
+### Retrieval & Legal QA Evaluation (`src.evaluation`)
+```powershell
+# Evaluate BGE-M3 retrieval (Dense, Sparse, Hybrid, optional Reranker)
 python -m src.evaluation.evaluate_bge_m3
 python -m src.evaluation.evaluate_bge_m3 --model BAAI/bge-m3 --skip-reranker --output outputs/eval_baseline.json
 python -m src.evaluation.evaluate_bge_m3 --model models/bge-m3-nepali-legal --baseline outputs/eval_baseline.json --output outputs/eval_tuned.json
+
+# Evaluate end-to-end Legal QA Section/Subsection Citation grounding
 python -m src.evaluation.evaluate_legal_qa
 ```
 
 ---
 
-## 5. BGE-M3 Contrastive Dataset Prep & Colab LoRA Fine-Tuning
+## 5. Configuration Reference (`.env` / `src/config.py`)
+
+| Variable | Role | Default |
+|---|---|---|
+| `LLM_BASE_URL` | OpenAI-compatible base URL (e.g. Groq, Gemini, OpenRouter, Ollama `/v1`) | `""` |
+| `LLM_API_KEY` | Bearer API key for `LLM_BASE_URL` | `""` |
+| `LLM_MODEL` | Primary chat / synthesis LLM model | `""` |
+| `LLM_HELPER_MODEL` | Optional lighter/separate-TPM model for query translation & retrieval planning | `""` |
+| `LLM_NER_MODEL` | Optional dedicated model for batch NER extraction (falls back to `LLM_MODEL`) | `""` |
+| `LLM_FALLBACKS` | Optional JSON array of `{"base_url","api_key","model"}` failover endpoints | `""` |
+| `LLM_TIMEOUT_SECONDS` | HTTP request timeout in seconds for LLM calls | `90` |
+| `LLM_MAX_RETRIES`, `LLM_RETRY_BASE_SECONDS`, `LLM_RETRY_MAX_WAIT_SECONDS` | Rate-limit / transient retry and backoff settings | `4`, `2.0`, `60.0` |
+| `OLLAMA_HOST`, `OLLAMA_MODEL` | Local Ollama endpoint and model for `extract_ner --provider auto/ollama` | `http://localhost:11434`, `qwen2.5:3b` |
+| `EMBEDDING_MODEL` | HuggingFace repo ID or local merged checkpoint directory | `BAAI/bge-m3` |
+| `QDRANT_URL`, `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` | Qdrant and Neo4j connection settings | `http://localhost:6333`, `bolt://localhost:7687`, `neo4j`, `neo4j_pass` |
+| `ENABLE_RERANK`, `USE_GRAPH` | Enable cross-encoder reranking and Neo4j graph lookup in `web/main.py` | `True`, `False` (`.env.example` sets `false`) |
+| `ENABLE_QUERY_TRANSFORM`, `ENABLE_CLAIM_VERIFICATION` | Toggle `QueryTransformer` and `VerificationLayer` | `True`, `True` |
+| `AGENT_MAX_LOOPS`, `AGENT_MAX_PROVISIONS`, `MAX_CONTEXT_TOKENS`, `MAX_SIBLINGS_PER_SECTION`, `MIN_RELEVANCE_SCORE` | Bounded retrieval & context budget controls | `2`, `8`, `3500`, `3`, `0.28` |
+
+---
+
+## 6. BGE-M3 Contrastive Dataset Prep & Colab LoRA Fine-Tuning
 
 ```powershell
 # 1. Build Section-grouped FlagEmbedding M3 splits with legal hard negatives
@@ -135,7 +202,7 @@ python -m src.training.m3_lora_trainer --preset pro_full --train-data data/train
 # 4. Merge an existing adapter checkpoint without retraining
 python -m src.training.m3_lora_trainer --merge-only --adapter-dir outputs/pro_adapter --output-dir outputs/pro_merged
 
-# 5. Drop merged checkpoint into local .env (EMBEDDING_MODEL=models/bge-m3-nepali-legal) and rebuild Qdrant
+# 5. Set EMBEDDING_MODEL=models/bge-m3-nepali-legal in .env and rebuild Qdrant
 python -m src.cli.ingest --recreate
 ```
 
@@ -143,7 +210,7 @@ Interactive Colab workflow notebook: [`notebooks/bge_m3_colab_training.ipynb`](.
 
 ---
 
-## 6. Testing, Linting & Validation
+## 7. Testing, Linting & Validation
 
 ```powershell
 # Run full unit + Web API test suite
@@ -162,7 +229,7 @@ docker compose --profile gpu config -q
 
 ---
 
-## 7. Git & GitHub CLI Helpers
+## 8. Git & GitHub CLI Helpers
 
 > Note: `tests/` is listed in `.gitignore`, so new test files must be staged with `git add -f`.
 

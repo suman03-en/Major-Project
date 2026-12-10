@@ -131,18 +131,147 @@ def _split_oversized_text(text: str, max_chars: int = MAX_CHUNK_CHARS) -> list[s
     return segments or [text]
 
 
+_MARKER_CANONICAL_MAP: dict[str, str] = {
+    "■": "■",
+    "●": "●",
+    "•": "●",
+    "❖": "❖",
+    "**": "❖",
+    "र्॰": "❖",
+    "रू": "❖",
+    "र्": "❖",
+    "१०": "❖",
+    "➤": "➤",
+    ">": "➤",
+    "A": "➤",
+    "२": "➤",
+    "#": "#",
+    "*": "*",
+    "†": "†",
+    "‡": "‡",
+}
+
+_AMENDMENT_FOOTNOTE_RE = re.compile(
+    r"^\s*(?:([■●•❖➤#>*A]|रू|र्॰?|\*{1,2}|[†‡])\s+)?(?:(?:दफा|उपदफा)\s*\(([^)]+)\)\s*)?"
+    r"(?:(?:पहिलो|दोश्रो|तेश्रो)\s+सं[शस]ोधन(?:द्वारा|बाट)?\s+(?:संशोधित|संसोधित|थप|थपिएको|खारेज|झिकिएको)"
+    r"|\"[^\"]+\"\s*भन्ने\s*शब्द.*(?:संशोधन|झिकिएको|थपिएको)"
+    r"|(?:पहिलो|दोश्रो|तेश्रो)\s+सं[शस]ोधन\s+थप)[।.\s]*$"
+)
+
+_QUOTED_FOOTNOTE_RE = re.compile(
+    r"^\s*([■●•❖➤#>*A])\s+\"[^\"]+\"\s*भन्ने\s*शब्द.*(?:संशोधन|सं[शस]ोधन|झिकिएको|थपिएको).*$"
+)
+
+
+def _canonical_marker(raw_marker: str | None) -> str | None:
+    if not raw_marker:
+        return None
+    return _MARKER_CANONICAL_MAP.get(raw_marker.strip(), raw_marker.strip())
+
+
+def _extract_page_amendment_footnotes(
+    full_text: str,
+) -> tuple[str, dict[int, dict[str, object]]]:
+    """
+    Scan page-delimited text for marginal amendment footnotes, strip them from
+    the body, and return ``(body_text, footnotes_by_page)``.
+    """
+    footnotes_by_page: dict[int, dict[str, object]] = {}
+    body_lines: list[str] = []
+    current_page = 1
+
+    def _page_entry(pno: int) -> dict[str, object]:
+        return footnotes_by_page.setdefault(
+            pno, {"by_marker": {}, "by_section": {}, "unmarked": []}
+        )
+
+    for raw in full_text.split("\n"):
+        stripped = raw.strip()
+        page_match = re.match(r"^===\s*PAGE\s+(\d+)\s*===$", stripped)
+        if page_match:
+            current_page = int(page_match.group(1))
+            body_lines.append(raw)
+            continue
+
+        m = _AMENDMENT_FOOTNOTE_RE.match(stripped) or _QUOTED_FOOTNOTE_RE.match(stripped)
+        if m:
+            entry = _page_entry(current_page)
+            raw_marker = m.group(1) if m.lastindex and m.lastindex >= 1 else None
+            sec_ref = m.group(2).strip() if m.lastindex and m.lastindex >= 2 and m.group(2) else None
+            note_text = re.sub(
+                r"^(?:[■●•❖➤#>*A]|रू|र्॰?|\*{1,2}|[†‡])\s+", "", stripped
+            ).rstrip("।. ").strip()
+            canon = _canonical_marker(raw_marker)
+            if sec_ref:
+                entry["by_section"][sec_ref] = note_text  # type: ignore[index]
+            if canon:
+                entry["by_marker"][canon] = note_text  # type: ignore[index]
+            elif not sec_ref:
+                entry["unmarked"].append(note_text)  # type: ignore[attr-defined]
+            continue
+
+        body_lines.append(raw)
+
+    return "\n".join(body_lines), footnotes_by_page
+
+
+def _resolve_amendment_note(
+    marker: str | None,
+    sec_label: str | None,
+    page_entry: dict[str, object] | None,
+) -> str | None:
+    if not page_entry:
+        return None
+    by_section: dict[str, str] = page_entry["by_section"]  # type: ignore[assignment]
+    by_marker: dict[str, str] = page_entry["by_marker"]  # type: ignore[assignment]
+    unmarked: list[str] = page_entry["unmarked"]  # type: ignore[assignment]
+
+    if sec_label and sec_label in by_section:
+        return by_section[sec_label]
+    if marker:
+        if marker in by_marker:
+            return by_marker[marker]
+        if len(unmarked) == 1:
+            return unmarked[0]
+        if len(by_marker) == 1:
+            return next(iter(by_marker.values()))
+    return None
+
+
 def _normalize_ocr_lines(lines: list[str]) -> list[str]:
     """
     Normalize common Surya OCR line-order artifacts before state-machine parsing:
-    1. Strip stray marginal amendment glyphs ('म् ', 'म ') before markers.
+    1. Strip stray marginal amendment glyphs ('म् ', 'म ') and capture canonical
+       amendment markers as internal ``\\x00M:<marker>\\x00`` tags.
     2. Pair a heading line (containing ':' or 'ः') with a bare section number
        on the immediately following line (e.g. 'नियमावली: (१) ...' + '२०.').
     """
     cleaned: list[str] = []
     for raw in lines:
         line = re.sub(r'^(?:म्|म)\s+(?=[\(\[*†‡०-९\d])', '', raw.strip())
+        marker: str | None = None
+
+        # Capture & strip marginal amendment symbols before section/clause numbers
+        sym_m = re.match(r'^([■●•❖➤>#*]+)\s*(?=[\(\[०-९\d])', line)
+        if sym_m:
+            marker = _canonical_marker(sym_m.group(1))
+            line = line[sym_m.end():]
+        elif re.match(r'^।(?=[०-९\d]+\.)', line):
+            line = line[1:]
+        else:
+            ocr_sym_m = re.match(
+                r'^(१०)\s+(?=\([०-९क-ज्ञ]+\.?\)|[०-९]{2,}[क-ज्ञ]?\.)|^(२)\s+(?=[०-९]{2,}[क-ज्ञ]?\.)',
+                line,
+            )
+            if ocr_sym_m:
+                raw_sym = ocr_sym_m.group(1) or ocr_sym_m.group(2)
+                marker = _canonical_marker(raw_sym)
+                line = line[ocr_sym_m.end():]
+
         if ':' in line or 'ः' in line:
             line = re.sub(r'^[*†‡]?\s*द([०-९])\.\s+', r'८\1. ', line)
+        if marker:
+            line = f"\x00M:{marker}\x00{line}"
         cleaned.append(line)
 
     merged: list[str] = []
@@ -189,8 +318,11 @@ class RegexFormatter:
         self.current_page = 1
         self._block_start_page = 1
         self._seen_ids: set[str] = set()
+        self._section_amendment_note: str | None = None
+        self._current_amendment_note: str | None = None
 
     def process_text(self, full_text):
+        full_text, page_footnotes = _extract_page_amendment_footnotes(full_text)
         # First normalize Surya OCR line-order artifacts (strip marginal glyphs, pair bare section numbers)
         full_text = "\n".join(_normalize_ocr_lines(full_text.split('\n')))
         # Pre-split mid-line section headers that follow a danda ('।')
@@ -337,6 +469,7 @@ class RegexFormatter:
                         page=self._block_start_page,
                         provisos=provisos if is_last else None,
                         explanations=explanations if is_last else None,
+                        amendment_note=self._current_amendment_note,
                     )
                 )
 
@@ -350,6 +483,14 @@ class RegexFormatter:
             line = line.strip()
             if not line:
                 continue
+
+            line_marker: str | None = None
+            marker_tag_m = re.match(r"^\x00M:([^\x00]+)\x00", line)
+            if marker_tag_m:
+                line_marker = marker_tag_m.group(1)
+                line = line[marker_tag_m.end():].strip()
+                if not line:
+                    continue
 
             page_match = re.match(r'^===\s*PAGE\s+(\d+)\s*===$', line)
             if page_match:
@@ -492,6 +633,12 @@ class RegexFormatter:
                 self._in_preamble = False
                 self.current_sec = nepali_to_int(sec_match.group(1))
                 self.current_sec_suffix = sec_match.group(2)
+                sec_label = f"{sec_match.group(1)}{sec_match.group(2) or ''}"
+                sec_note = _resolve_amendment_note(
+                    line_marker, sec_label, page_footnotes.get(self.current_page)
+                )
+                self._section_amendment_note = sec_note
+                self._current_amendment_note = sec_note
                 sec_title = sec_match.group(3).strip()
                 remainder = line[sec_match.end():].strip()
 
@@ -552,6 +699,14 @@ class RegexFormatter:
                 current_text_block = []
                 self.current_sub = nepali_to_int(sub_match.group(1))
                 self.current_clause = None
+                sub_note = (
+                    _resolve_amendment_note(
+                        line_marker, None, page_footnotes.get(self.current_page)
+                    )
+                    if line_marker
+                    else None
+                )
+                self._current_amendment_note = sub_note or self._section_amendment_note
                 start_block(line)
                 continue
 
@@ -560,6 +715,14 @@ class RegexFormatter:
                 save_chunk(" ".join(current_text_block))
                 current_text_block = []
                 self.current_clause = clause_match.group(1)
+                cl_note = (
+                    _resolve_amendment_note(
+                        line_marker, None, page_footnotes.get(self.current_page)
+                    )
+                    if line_marker
+                    else None
+                )
+                self._current_amendment_note = cl_note or self._section_amendment_note
                 start_block(line)
                 continue
 
@@ -586,6 +749,7 @@ class RegexFormatter:
         page: int | None = None,
         provisos: list[str] | None = None,
         explanations: list[str] | None = None,
+        amendment_note: str | None = None,
     ) -> dict:
         """Assemble a Provision dict with shared temporal metadata, citation, page, refs, and token stats."""
         effective_date = (
@@ -611,6 +775,8 @@ class RegexFormatter:
             chunk["provisos"] = provisos
         if explanations:
             chunk["explanations"] = explanations
+        if amendment_note:
+            chunk["amendment_note"] = amendment_note
         refs = extract_references(text, self.slug_prefix)
         if refs:
             chunk["refs"] = refs

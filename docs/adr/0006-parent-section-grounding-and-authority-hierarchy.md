@@ -1,0 +1,5 @@
+# Parent-Section Grounding, Authority Hierarchy, and 10-Field Structured Answers
+
+Status: accepted (supersedes sibling-exclusion limits in ADR-0002)
+
+Free-tier Groq constraints in ADR-0002 previously capped sibling expansion at `MAX_SIBLINGS_PER_SECTION = 2` and omitted `section_summary` and sibling **Explanations** from assembled context, causing answers to miss **Provisos**, **Sub-clauses**, and entity-specific exceptions. With Gemini endpoints providing a 250k TPM budget, we expand parent-child retrieval to include the full parent **Section** (`section_summary` with **Provisos**/**Explanations** plus sibling **Provisions** up to the configurable token cap) alongside a 7-level **Authority Tier** (`source_authority_tier`) and deterministic **Requirement Category** mapping (`Statutory` vs. `Regulatory` vs. `Administrative`). We also keep **RegexFormatter** chunks granular down to **Sub-clause** (`sub_cl`) with inline `amendment_note` extraction—requiring Qdrant `--recreate` re-ingestion—and have the LLM stream Markdown 10-field Requirement blocks rather than raw JSON so token-by-token SSE rendering remains unbroken.

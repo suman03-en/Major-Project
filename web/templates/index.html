@@ -4,11 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Bizzguide — Nepali Legal AI</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Mukta:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/tokens.css">
-    <link rel="stylesheet" href="/static/css/layout.css">
-    <link rel="stylesheet" href="/static/css/chat.css">
-    <link rel="stylesheet" href="/static/css/composer.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Mukta:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=2">
+    <link rel="stylesheet" href="/static/css/layout.css?v=2">
+    <link rel="stylesheet" href="/static/css/chat.css?v=2">
+    <link rel="stylesheet" href="/static/css/composer.css?v=2">
+    <link rel="stylesheet" href="/static/css/drawer.css?v=2">
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
 </head>
@@ -27,10 +28,25 @@
 
         {% include "partials/composer.html" %}
     </main>
+
+    {% include "partials/drawer.html" %}
 </div>
 
 {% include "partials/welcome.html" %}
 
-<script type="module" src="/static/js/main.js"></script>
+<dialog class="confirm-dialog" id="confirmDialog" aria-labelledby="confirmTitle">
+    <div class="confirm-dialog-body">
+        <h2 id="confirmTitle">Delete Conversation?</h2>
+        <p id="confirmMessage">This conversation and its messages will be permanently removed.</p>
+        <div class="confirm-dialog-actions">
+            <button type="button" class="btn-secondary" id="confirmCancelBtn">Cancel</button>
+            <button type="button" class="btn-danger" id="confirmOkBtn">Delete</button>
+        </div>
+    </div>
+</dialog>
+
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+<script type="module" src="/static/js/main.js?v=2"></script>
 </body>
 </html>

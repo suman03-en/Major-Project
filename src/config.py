@@ -23,10 +23,12 @@ class Settings(BaseSettings):
     LLM_API_KEY: str = ""
     LLM_MODEL: str = ""
     LLM_HELPER_MODEL: str = ""
+    LLM_NER_MODEL: str = ""
     LLM_FALLBACKS: str = ""
     LLM_MAX_RETRIES: int = 4
     LLM_RETRY_BASE_SECONDS: float = 2.0
     LLM_RETRY_MAX_WAIT_SECONDS: float = 60.0
+    LLM_TIMEOUT_SECONDS: int = 90
     OLLAMA_HOST: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen2.5:3b"
     EMBEDDING_MODEL: str = "BAAI/bge-m3"

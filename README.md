@@ -1,81 +1,101 @@
-# RAG for Business Domain in Nepal
-- Handles queries related to business registration processes, acts, regulations, and related legal questions in Nepal.
+# Bizzguide — Nepali Legal RAG
 
-# Nepali Legal PDF Extraction, Embedding & Search Pipeline
-
-This project provides an automated, end-to-end pipeline to:
-1. **Extract text** from Nepali legal PDFs (handling scanned pages, broken Unicode mappings, and legacy fonts via PyMuPDF + Tesseract OCR with 300 DPI Devanagari preprocessing).
-2. **Clean & structure** raw text into a highly nested, hierarchical JSON format (`Act -> Chapter -> Section -> Sub-section -> Clause -> Provisos/Explanations`).
-3. **Embed** structural chunks using **BAAI/bge-m3** (generating 1024-dim Dense vectors + Sparse lexical weights).
-4. **Store & Retrieve** chunks using **Qdrant** vector database with **Reciprocal Rank Fusion (RRF) Hybrid Search** and optional **BAAI/bge-reranker-v2-m3 Cross-Encoder Re-ranking**.
-5. **Knowledge Graph** construction using **Neo4j** to build procedural pipelines of steps, documents, fees, and offices from the NER extracted entities.
+A grounded legal and business-registration assistant for Nepal that combines statutory **Provision** retrieval with **Procedure** knowledge-graph navigation.
 
 ---
 
-## 📖 Official Documentation
+## Key Capabilities
 
-For a detailed breakdown of the system architecture, workflows, and a file-by-file explanation of the codebase, please refer to the official docs:
-
-👉 **[Read the Official Documentation](docs/index.md)**
+1. **PDF Extraction & Two-Stage Formatting**: Extracts digital Unicode, legacy-font (Preeti, Kantipur, Kalimati, Fontasy, Sagarmatha), and scanned Nepali **Acts** using PyMuPDF 3-way page routing + **300 DPI Surya OCR** (with automatic garbled-text OCR fallback and `--force-ocr`). Saves intermediate paged text (`extracted_texts/`) and structures **Provisions** hierarchically (`Act → Chapter → Section → Sub-section → Clause → Provisos/Explanations`) into `extracted_jsons/`.
+2. **Hybrid Vector Search & Reranking**: Embeds **Provisions** using `BAAI/bge-m3` (1024-dim Dense vectors + Sparse lexical weights, or a fine-tuned checkpoint via `EMBEDDING_MODEL`) and stores them in **Qdrant** (`nepali_legal_chunks`) with Reciprocal Rank Fusion (RRF) and optional `BAAI/bge-reranker-v2-m3` cross-encoder reranking.
+3. **Procedural Knowledge Graph**: Extracts step-by-step **Procedures** (`Process → Step` linking offices, required documents, fees, durations, and source Provisions) via NER (`ClauseFilter` + `NERExtractor`) and ingests them into **Neo4j**.
+4. **Agentic RAG & Deterministic Verification**: `LegalAgent` combines `QueryTransformer` (**Query Shapes**: `SIMPLE`, `BROAD`, `MULTI_PART`), bounded `IterativeRetriever` (`search_clauses`, `fetch_section`, `search_graph`), a provider-agnostic OpenAI-compatible LLM client (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_HELPER_MODEL`, `LLM_FALLBACKS`), and deterministic `VerificationLayer` grounding for deduplicated **Citations**.
+5. **Bizzguide Web UI (`web/`)**: FastAPI + SSE streaming chat interface backed by `SQLiteSessionStore` (`data/chat_history.db`), featuring date-grouped **Conversations** with search filter, inline rename, `<dialog>` delete confirmation, Dark/Light themes, **Procedure** progress cards, clickable **Citation** chips, and the two-tab **Citations & Procedure Inspector** drawer.
 
 ---
 
-## 🚀 Docker Setup (Recommended)
+## Official Documentation
 
-The Docker stack decouples **CPU-only web/RAG serving** (default, fast build) from **GPU-accelerated Surya OCR** (on-demand `--profile gpu`):
+For the full architecture, command reference, and pipeline details, see the official docs:
+
+- **[Documentation Index](docs/index.md)**
+- **[Commands Reference](docs/commands.md)**
+- **[Workflows & Data Flow](docs/workflows.md)**
+
+---
+
+## Docker Setup (Recommended)
+
+`compose.yaml` decouples **CPU-only web/RAG serving** (default `rag` service + `qdrant` + `neo4j`) from **GPU-accelerated Surya OCR** (on-demand `--profile gpu` `ocr` service):
 
 ### 1. Default CPU Stack (Web App + Qdrant + Neo4j)
-Start Qdrant, Neo4j, and the slim CPU-only `rag` container (uses `requirements-dev.txt`, no CUDA downloads or NVIDIA Container Toolkit required):
+Start Qdrant (`:6333`), Neo4j (`:7474` / `:7687`), and the slim CPU-only `rag` container (`:8000`, using `requirements-dev.txt`):
 ```bash
 docker compose up -d --build
 ```
 
+Start the **Bizzguide Web UI** inside the `rag` container:
+```bash
+docker compose exec rag uvicorn web.main:app --host 0.0.0.0 --port 8000
+```
+
 ### 2. On-Demand GPU Extraction (Surya OCR)
-When extracting scanned Nepali PDFs on an NVIDIA GPU, use the `gpu` profile (`Dockerfile.gpu` + `requirements.txt` with `torch==2.6.0+cu121` pinned to PyTorch's CDN to avoid `pypi.nvidia.com` timeouts):
+When extracting scanned Nepali PDFs on an NVIDIA GPU, use the `gpu` profile (`Dockerfile.gpu` + `requirements.txt` with `torch==2.5.1+cu121`):
 ```bash
 docker compose --profile gpu run --rm ocr python -m src.cli.pdf_extractor
 ```
-Extracted files are written to `./extracted_jsons/`, which is shared with the `rag` container.
+Extracted `.txt` files and `*_dataset.json` outputs are written to `./extracted_texts/` and `./extracted_jsons/`, which are shared with the `rag` container.
 
-### 3. Interactive Search, Web UI & Pipeline Commands
-You **must** use `-it` when exec-ing into the running container for interactive CLI menus:
+### 3. Interactive Menu & Pipeline CLIs
+Use `-it` when running interactive CLI menus inside `rag`:
 ```bash
-# Vector Search:
+# Numbered interactive launcher for all pipeline & chat operations:
+docker compose exec -it rag python -m src.cli.menu
+
+# Agentic RAG Chat CLI:
+docker compose exec -it rag python -m src.cli.rag_chat
+
+# Raw Vector Search CLI:
 docker compose exec -it rag python -m src.cli.search
 
-# Graph Query:
+# Neo4j Knowledge Graph Query CLI:
 docker compose exec -it rag python -m src.cli.query_graph
 ```
 
-* **Embed & Ingest Datasets into Qdrant:**
-  ```bash
-  docker compose exec rag python -m src.cli.ingest
-  ```
-* **NER Extraction:**
-  ```bash
-  docker compose exec rag python -m src.cli.extract_ner -i extracted_jsons/dataset.json
-  ```
-* **Ingest NER Graph into Neo4j:**
-  ```bash
-  docker compose exec rag python -m src.cli.ingest_graph
-  ```
+Run pipeline ingestion commands inside `rag`:
+```bash
+# Embed & upsert Provisions into Qdrant:
+docker compose exec rag python -m src.cli.ingest
+
+# NER extraction (provider: auto, ollama, or llm):
+docker compose exec rag python -m src.cli.extract_ner -i extracted_jsons/company_act_2063_dataset.json --provider llm
+
+# Ingest NER Procedures into Neo4j:
+docker compose exec rag python -m src.cli.ingest_graph
+```
 
 ---
 
-## 💻 Local Installation Setup (CPU Dev Environment)
+## Local Installation Setup (CPU Dev Environment)
 
-For local development, unit tests, `ruff` linting, and running the FastAPI web app without Docker, use **Python 3.12** with `requirements-dev.txt` (CPU-only PyTorch; Python 3.13 is avoided because `transformers==4.44.2` / `tokenizers` lacks prebuilt 3.13 wheels):
+For local development, unit tests, `ruff` linting, and running the FastAPI Web UI without Docker, use **Python 3.12** with `requirements-dev.txt` (CPU-only PyTorch; Python 3.13 is avoided because `transformers==4.44.2` / `tokenizers` lacks prebuilt 3.13 wheels):
 
-1. Create a Python 3.12 virtual environment and install lightweight dev dependencies using [`uv`](https://docs.astral.sh/uv/):
+1. Create a Python 3.12 virtual environment and install dependencies using [`uv`](https://docs.astral.sh/uv/):
    ```powershell
    uv venv .venv --python 3.12
    uv pip install -r requirements-dev.txt --index-strategy unsafe-best-match
    ```
    *(Note: `--index-strategy unsafe-best-match` lets `uv` resolve packages across both PyPI and PyTorch's CPU wheel index.)*
-2. Copy `.env.example` to `.env` and fill in your LLM API keys (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_HELPER_MODEL`).
-3. Run tests, linter, or the local web server:
+
+2. Copy `.env.example` to `.env` and configure your provider-agnostic OpenAI-compatible LLM endpoint and databases:
+   - **Primary & Helper LLMs**: `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, optional `LLM_HELPER_MODEL`, optional `LLM_NER_MODEL`, optional `LLM_FALLBACKS` JSON array, and `LLM_TIMEOUT_SECONDS`.
+   - **Optional Local Ollama (for NER)**: `OLLAMA_HOST` (default `http://localhost:11434`), `OLLAMA_MODEL` (default `qwen2.5:3b`).
+   - **Databases & Runtime**: `QDRANT_URL`, `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `EMBEDDING_MODEL`, `ENABLE_RERANK`, `USE_GRAPH`.
+
+3. Run tests, linter, interactive menu, or the local Web UI:
    ```powershell
    .\.venv\Scripts\python.exe -m unittest discover -s tests -v
    .\.venv\Scripts\ruff.exe check src/ web/ tests/
+   .\.venv\Scripts\python.exe -m src.cli.menu
    .\.venv\Scripts\uvicorn.exe web.main:app --reload
    ```

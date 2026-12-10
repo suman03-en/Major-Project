@@ -158,6 +158,26 @@ class TestPdfExtractorRouting(unittest.TestCase):
         mock_ocr.assert_called_once_with(garbled_page)
         self.assertEqual(extractor._stats, {"unicode": 0, "legacy": 0, "ocr": 1, "total": 1})
 
+    @patch("src.extraction.extractor.torch.cuda.is_available", return_value=False)
+    @patch("src.extraction.extractor.fitz.open")
+    def test_nirdesika_broken_cmap_text_falls_back_to_surya_ocr(self, mock_fitz_open, _mock_cuda):
+        garbled_page = _make_page(
+            [[{"font": "Mangal", "text": "कम्पनी ननर्देनिका, २०७२ (र्दोश्रो संिोधन सनित)"}]],
+            plain_text="कम्पनी ननर्देनिका, २०७२ (र्दोश्रो संिोधन सनित)",
+        )
+        fake_doc = MagicMock()
+        fake_doc.__len__.return_value = 1
+        fake_doc.load_page.return_value = garbled_page
+        mock_fitz_open.return_value = fake_doc
+
+        with PdfExtractor("dummy.pdf") as extractor:
+            with patch.object(extractor, "_ocr_page", return_value="कम्पनी निर्देशिका, २०७२") as mock_ocr:
+                pages = list(extractor.extract_all_pages())
+
+        self.assertEqual(pages, [(1, "कम्पनी निर्देशिका, २०७२")])
+        mock_ocr.assert_called_once_with(garbled_page)
+        self.assertEqual(extractor._stats["ocr"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

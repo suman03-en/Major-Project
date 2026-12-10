@@ -83,15 +83,19 @@ def _action_extract_ner() -> None:
         return
 
     selected_file = files[choice - 1]
+    ner_model = settings.LLM_NER_MODEL or settings.LLM_MODEL or "default from .env"
     print("\nSelect LLM provider:")
-    print("  1. auto (Local Ollama if running, else Mistral)")
-    print("  2. ollama")
-    print("  3. mistral")
+    print(f"  1. llm (Configured API LLM: {ner_model})")
+    print(f"  2. ollama (Local Ollama: {settings.OLLAMA_MODEL})")
+    print("  3. auto (Local Ollama if running, else API LLM)")
     prov_raw = input("Enter provider number [1]: ").strip() or "1"
-    provider_map = {"1": "auto", "2": "ollama", "3": "mistral"}
-    provider = provider_map.get(prov_raw, "auto")
+    provider_map = {"1": "llm", "2": "ollama", "3": "auto"}
+    provider = provider_map.get(prov_raw, "llm")
 
-    _run_module("src.cli.extract_ner", "--input", selected_file, "--provider", provider)
+    args = ["--input", selected_file, "--provider", provider]
+    if _prompt_yes_no("Use context windowing (--use-windowing)?", default=True):
+        args.append("--use-windowing")
+    _run_module("src.cli.extract_ner", *args)
 
 
 def _action_ingest_graph() -> None:

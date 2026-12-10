@@ -63,7 +63,7 @@ class Neo4jGraphStore:
             return [record.data() for record in result]
 
     def ensure_constraints(self) -> None:
-        """Create uniqueness constraints for node properties."""
+        """Drop legacy Process.name constraint if present and verify current constraints."""
         constraints = [
             "CREATE CONSTRAINT act_slug IF NOT EXISTS FOR (a:Act) REQUIRE a.slug IS UNIQUE",
             "CREATE CONSTRAINT process_uid IF NOT EXISTS FOR (p:Process) REQUIRE p.uid IS UNIQUE",
@@ -72,6 +72,24 @@ class Neo4jGraphStore:
             "CREATE CONSTRAINT document_name IF NOT EXISTS FOR (d:Document) REQUIRE d.name IS UNIQUE",
         ]
         with self.driver.session() as session:
+            # Drop legacy Process(name) uniqueness constraint so multiple Acts can share a process name
+            existing = [
+                record.data()
+                for record in session.run(
+                    "SHOW CONSTRAINTS YIELD name, type, labelsOrTypes, properties"
+                )
+            ]
+            for row in existing:
+                if (
+                    row.get("type") == "UNIQUENESS"
+                    and row.get("labelsOrTypes") == ["Process"]
+                    and row.get("properties") == ["name"]
+                    and row.get("name")
+                ):
+                    cname = str(row["name"]).replace("`", "")
+                    session.run(f"DROP CONSTRAINT `{cname}` IF EXISTS")
+                    logger.info("Dropped legacy Neo4j constraint '%s' on Process.name.", cname)
+
             for query in constraints:
                 session.run(query)
         logger.info("Neo4j constraints verified.")
@@ -249,8 +267,8 @@ class Neo4jGraphStore:
         }
 
     def get_all_processes(self) -> list[str]:
-        """Return list of all process names."""
-        query = "MATCH (p:Process) RETURN p.name AS name ORDER BY name"
+        """Return deduplicated list of all process names."""
+        query = "MATCH (p:Process) RETURN DISTINCT p.name AS name ORDER BY name"
         results = self.run_cypher(query)
         return [r["name"] for r in results if r["name"]]
 

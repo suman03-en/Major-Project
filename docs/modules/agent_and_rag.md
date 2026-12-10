@@ -1,66 +1,95 @@
 # Agent, RAG, LLM & Web Modules (`src/agent/`, `src/rag/`, `src/llm/`, `web/`)
 
-This document covers the conversational orchestration, query transformation, grounded retrieval, deterministic verification, and web interface layers.
+This document covers conversational orchestration, Query Shape transformation, grounded retrieval, deterministic and claim verification, provider-agnostic LLM clients, and the modular web interface.
 
 ---
 
 ## 1. Agent Orchestration (`src/agent/`)
 
 ### `intent_classifier.py`
-Deterministic `<1 ms` keyword classifier routing queries into `IntentType`:
-- `GREETING`: only triggers on short standalone greetings (`<= 4` words with no legal, procedural, or document keywords). Word boundaries (`\b`) are enforced on all ASCII/Romanized keywords so substrings like `"hi"` in `"which"` or `"himself"` never false-match.
-- `PROCEDURAL`, `LEGAL_FACT`, `DOCUMENT_PREP`, `HYBRID`, `FOLLOW_UP`, `UNKNOWN`, and `OUT_OF_SCOPE`.
+Deterministic `<1 ms` keyword classifier (`IntentClassifier.classify(query, has_active_session=False)`) routing queries into `IntentType`:
+- `FOLLOW_UP`: triggers when `has_active_session=True` and a follow-up keyword matches (prioritized on short inputs `<= 3` words).
+- `GREETING`: triggers only on short standalone greetings (`<= 4` words with no document, procedural, or legal keywords). Word boundaries (`\b`) are enforced on all ASCII/Romanized keywords so substrings like `"hi"` in `"which"` never false-match.
+- `DOCUMENT_PREP`, `HYBRID` (both procedural and legal keywords), `PROCEDURAL`, `LEGAL_FACT`, `UNKNOWN`, and `OUT_OF_SCOPE` (assigned via LLM escalation in `LegalAgent`).
 - Generic English question phrases (`"what is"`, `"define"`, `"explain"`) are excluded from `_LEGAL_FACT_KW`; domain entity nouns (`company`, `tax`, `कम्पनी`) sit in `_DOMAIN_ENTITY_KW` as a fallback before `UNKNOWN`.
+
+### `translator.py`
+Single-LLM-call query normalizer (`QueryTranslator`) returning `TranslationResult(original_query, retrieval_query, language, was_translated)`:
+- Helper functions `is_devanagari_query()`, `is_romanized_nepali()`, and `detect_language()` provide zero-LLM script checks.
+- Devanagari queries short-circuit with 0 LLM calls (`language="ne"`).
+- When `ENABLE_QUERY_TRANSFORM=False`, `LegalAgent` invokes `QueryTranslator.translate()` for Romanized Nepali queries to normalize them to Devanagari while identifying `"en"` vs `"roman"`.
 
 ### `query_transformer.py`
 Pluggable **Query Transformation Layer** sitting between intent classification and retrieval:
-- **`QueryType`**: `SIMPLE`, `BROAD` (Multi-Query expansion), `MULTI_PART` (Query Decomposition).
-- **`QueryTypeClassifier` Protocol**: Clean seam (`classify(query) -> QueryType`) so a future trained mBERT model can drop in without touching retrieval or agent routing.
-- **`QueryTransformer`**: In one `LLM_HELPER_MODEL` call, classifies query shape and generates 1–3 Nepali Devanagari search queries (translating English and Romanized Nepali too so `BGE-M3` sparse + dense vectors both match Nepali statutes). Fails open to `SIMPLE` on errors.
-- Controlled by `ENABLE_QUERY_TRANSFORM` in `Settings` (default `True`).
+- **`QueryType`**: Query Shape enum (`SIMPLE`, `BROAD` for multi-query expansion, `MULTI_PART` for query decomposition).
+- **`QueryTypeClassifier` Protocol**: Seam (`classify(query) -> QueryType`) allowing a future trained mBERT classifier to drop in without changing retrieval or agent routing.
+- **`QueryTransformer`**: Uses `LLM_HELPER_MODEL` (falling back to the primary LLM) in a single call to classify Query Shape and generate 1–3 Nepali Devanagari `sub_queries` (`TransformedQuery`). Fails open to `SIMPLE` on errors.
+- Controlled by `ENABLE_QUERY_TRANSFORM` in `Settings` (default `True`), active when using `StandardLLMClient`/`FallbackLLMClient` or an injected `query_transformer`.
 
 ### `iterative_retriever.py`
-Bounded multi-loop retrieval (`AGENT_MAX_LOOPS=2`, `AGENT_MAX_PROVISIONS=8`):
-- **Loop 1:** Runs single-query `search_clauses(top_k=8)` or, when `QueryTransformer` produces multiple `search_queries`, runs `search_clauses(q, top_k=5)` per sub-query and fuses results via **Reciprocal Rank Fusion (`_fuse_rrf`)** deduplicated by `chunk_id`.
-- Also queries Neo4j (`search_graph`) across all transformed sub-queries when `USE_GRAPH=true`.
-- **Loop 2:** Uses `LLM_HELPER_MODEL` completeness planner (`_check_completeness`) to fetch cross-referenced sections (`fetch_section`) or fill gaps if `len(chunks) < AGENT_MAX_PROVISIONS`.
+Bounded multi-loop retrieval (`IterativeRetriever`, `RetrievalResult`) with `AGENT_MAX_LOOPS=2`, `AGENT_MAX_PROVISIONS=8`, and `_MAX_ACTIONS_PER_LOOP=2`:
+- **Loop 1:** Runs `search_clauses(q, top_k=8)` for a single query, or `search_clauses(q, top_k=5)` per sub-query and fuses results via **Reciprocal Rank Fusion (`_fuse_rrf`, `k=60`)** deduplicated by `chunk_id`. Also queries Neo4j (`search_graph`) when `use_graph` and `graph_store` are enabled.
+- **Loop 2:** Calls the `LLM_HELPER_MODEL` completeness planner (`_check_completeness`) returning `{sufficient, missing, next_actions}` and executes up to 2 tool actions (`fetch_section`, `search_clauses`, `search_graph`) while collected Provisions are below `AGENT_MAX_PROVISIONS`.
 
-### `agent.py` (`LegalAgent`)
-- **`_prepare_turn()`**: Loads recent turns (`prior[-4:]`), classifies intent, escalates `UNKNOWN` queries (with history) to `LLM_HELPER_MODEL` to filter `OUT_OF_SCOPE` queries (failing open to `LEGAL_FACT`), rewrites follow-ups, and runs `QueryTransformer`.
-- **`_has_relevant_context()`**: Skips main LLM generation when all retrieved provisions score below `MIN_RELEVANCE_SCORE` (`0.28`, or `RELEVANCE_THRESHOLD` when `ENABLE_RERANK=True`) and no graph procedures match.
-- **`respond()` & `respond_stream()`**: Support multi-turn continuity, `regenerate=True`, live SSE streaming (`step`, `token`, `final`), and automatic session persistence.
+### `procedure_navigator.py`
+Stateless step-by-step **Procedure** walker (`ProcedureNavigator`, `NavigationResult`) backed by `Neo4jGraphStore`:
+- Resolves matching Neo4j `Process → Step` workflows (`_find_process`) and updates `SessionState` (`active_process`, `current_step`, `total_steps`) in-place via `navigate()` and `reset()`.
+- `format_step_text()` renders localized (`"ne"` / `"en"`) step details (action, office, required documents, fees, duration, prerequisite, and completion state).
 
-### `session_store.py` (`SQLiteSessionStore`)
-Thread-safe SQLite store (`data/chat_history.db`, mounted in Docker via `./data:/app/data`) with `sessions` and `messages` tables (`ON DELETE CASCADE`), storing conversation titles, messages, citations, thinking steps, and active Neo4j procedure navigation state.
+### `document_preparer.py`
+`DocumentPreparer.prepare()` generates numbered document checklists and skeleton draft templates by combining required documents and offices from the active Neo4j Procedure (`get_documents_for_process`, `get_offices_for_process`) with top-3 Qdrant Provision grounding (`retrieve_chunks(..., top_k=3)`).
+
+### `agent.py` (`LegalAgent`, `AgentResponse`)
+- **`_prepare_turn()`**: Loads recent turns (`prior[-4:]`, trimming the last turn pair on `regenerate=True`), classifies intent, escalates `UNKNOWN` to `LLM_HELPER_MODEL` (`_classify_unknown_intent` → `OUT_OF_SCOPE` or fail-open `LEGAL_FACT`), rewrites follow-up pronouns (`_rewrite_query_with_history`), and runs `QueryTransformer` (or `QueryTranslator` for Romanized Nepali when `ENABLE_QUERY_TRANSFORM=False`).
+- **`_has_relevant_context()`**: Skips main LLM generation when no Procedure matches and all retrieved Provisions score below `RELEVANCE_THRESHOLD` (`0.08` when `ENABLE_RERANK=True`) or `MIN_RELEVANCE_SCORE` (`0.28` when `ENABLE_RERANK=False`).
+- **`respond()` & `respond_stream()`**: Support multi-turn continuity, `regenerate=True`, live SSE streaming (`step`, `token`, `final`), `VerificationLayer` checks, filtered `Citations`, and automatic Conversation persistence. In `respond_stream()`, `LEGAL_FACT`, `PROCEDURAL`, and `UNKNOWN` stream tokens via `IterativeRetriever` + `RAGPipeline`; `GREETING`, `OUT_OF_SCOPE`, `FOLLOW_UP`, `DOCUMENT_PREP`, and `HYBRID` delegate to `_route()`.
+
+### `session_store.py` (`SQLiteSessionStore`, `InMemorySessionStore`)
+- Defines `SessionState`, `SessionMessage`, and the `SessionStore` Protocol (`get_or_create`, `get`, `save`, `delete`, `list_sessions`, `rename`).
+- **`SQLiteSessionStore`**: Thread-safe SQLite store (`CHAT_DB_PATH`, default `data/chat_history.db`, mounted in Docker via `./data:/app/data`) with `sessions` and `messages` tables (`ON DELETE CASCADE`), persisting Conversation titles (`_auto_title`), messages, Citations, thinking steps, and active Neo4j Procedure navigation state.
 
 ---
 
 ## 2. RAG Pipeline & Verification (`src/rag/`)
 
-### `rag_pipeline.py`
-- **Automatic Exact-Section Lookup (`retrieve_chunks`):** Extracts explicit section numbers (`Section 43`, `Sec. 43`, `दफा ४३`, `धारा 43`) via `_extract_section_numbers()`, calls `fetch_section(sec_num, act_source=act_filter)` (with unfiltered fallback), tags exact hits with `score >= 1.0`, and prepends them ahead of reranked vector results so cross-encoder reranking cannot drop exact section matches.
-- **Script-Aware Context Packing (`assemble_context`):** Uses `estimate_tokens()` (Devanagari `0.9` tokens/char vs ASCII `0.25`) to pack recent history (`budget // 4`), primary Provisions, gated section siblings (`MAX_SIBLINGS_PER_SECTION`), and Neo4j Procedures within `MAX_CONTEXT_TOKENS`.
-- **Grounded Synthesis:** Uses `temperature=0.1` and `RAG_SYSTEM_PROMPT` Rule 5 (*never invent unretrieved day counts, fees, or subsection numbers*).
-- **Used-Only Citations (`format_citations`):** Filters formatted citations against the generated `answer` (matching label or Devanagari/ASCII section number) so UI `Sources (N)` only displays provisions actually used in the reply.
+### `rag_pipeline.py` (`RAGPipeline`)
+- **Automatic Exact-Section Lookup (`retrieve_chunks`):** Extracts up to 2 explicit Section numbers (`Section 43`, `Sec. 43`, `दफा ४३`, `धारा 43`) via `_extract_section_numbers()`, calls `fetch_section(sec_num, act_source=act_filter)` (with unfiltered fallback), assigns `score >= 1.0`, and prepends them ahead of vector/reranked results. Over-fetches `k * RERANK_FETCH_MULTIPLIER` (`4x`) when `ENABLE_RERANK=True` or `k * CONTEXT_OVERFETCH` (`3x`) otherwise, filtering fragments under `MIN_CHUNK_TEXT_LEN` (`10` chars).
+- **Script-Aware Context Packing (`assemble_context`):** Uses `estimate_tokens()` (Devanagari `0.9`, other non-ASCII `0.8`, ASCII `0.25` tokens/char) to pack recent Conversation history (`budget // 4`), Neo4j Procedures (reserving up to `content_budget // 2`), primary Provisions (omitting redundant `section_summary` items when subsection/clause items cover the same Section), and gated Section siblings (`MAX_SIBLINGS_PER_SECTION`, default `3` in `Settings`, up to 2 Sections) within `MAX_CONTEXT_TOKENS` (default `3500`).
+- **Grounded Synthesis:** Uses `temperature=0.1` and `RAG_SYSTEM_PROMPT` Rule 5 (*never invent any day count, deadline, fee, document requirement, or subsection number not present verbatim in the retrieved context*).
+- **Used-Only Citations (`format_citations`):** Deduplicates Provisions by `(act_source, sec, sub, clause)` and filters them against the generated `answer` (`_is_citation_used`, matching canonical label or Devanagari/ASCII Section number) so the UI `Citations (N)` strip only displays Provisions actually cited in the reply.
+- **Pipeline Entry Points (`answer()`, `answer_stream()`):** `answer()` enforces the relevance gate (`RELEVANCE_THRESHOLD = 0.08` when `reranker` is active and no graph matches), filters inactive Provisions, runs deterministic `VerificationLayer.verify()`, and optionally runs `VerificationLayer.audit_claims()` when `ENABLE_CLAIM_VERIFICATION=True` (default `True`).
 
-### `verifier.py` (`VerificationLayer`)
-Zero-LLM-call deterministic verification:
-- Excludes inactive/repealed Provisions from context assembly (`filter_active_provisions`) and appends a `Temporal Warning` if inactive provisions were retrieved.
-- Verifies cited sections (`दफा N` / `Section N`) and Act titles against retrieved metadata **and** verbatim cross-references inside retrieved chunk text (e.g., `दफा ८०`, `दामासाही ऐन`).
-- Requires a 4-digit year on English `Rules` matches (`Rules, 2064`) so generic headings like `"Conversion Rules"` do not trigger false `Verification Notice` warnings.
+### `verifier.py` (`VerificationLayer`, `VerificationResult`)
+- **Deterministic Post-Generation Verification (`verify()`, zero LLM calls):**
+  - Excludes inactive/repealed Provisions before context assembly (`filter_active_provisions`) and appends a `⚠️ Temporal Warning` via `check_temporal()` if retrieved Provisions carry `status != "active"`.
+  - Verifies cited Sections (`दफा N` / `Section N`), Subsections (`दफा N(M)` / `Section N(M)` when subsection Provisions exist for that Section), and Act titles against retrieved metadata **and** verbatim cross-references inside retrieved Provision text and Procedures.
+  - Requires a 4-digit year on English `Rules` (`Rules, 2064`) and Nepali `नियमावली` matches so generic headings or company Articles of Association do not trigger false `⚠️ Verification Notice` warnings.
+- **Optional Claim Audit (`audit_claims()`):** Helper-LLM audit (invoked by `RAGPipeline.answer()` when `ENABLE_CLAIM_VERIFICATION=True`) verifying that cited subsections match the specific legal claims made in the answer, appending a `⚠️ Claim Verification Notice` on mismatch.
 
 ---
 
-## 3. OpenAI-Compatible LLM Client (`src/llm/llm_client.py`)
+## 3. OpenAI-Compatible LLM Client (`src/llm/base.py`, `src/llm/llm_client.py`)
 
-- **`StandardLLMClient`**: Provider-agnostic `POST <base_url>/chat/completions` client (`timeout=30s`), parsing `Retry-After` / `x-ratelimit-reset-*` headers with capped jittered exponential backoff on `429` and `503`.
-- **`FallbackLLMClient`**: Fails over immediately across endpoints on `429`, `503`, or pre-first-token timeouts/errors, backing off only when all endpoints fail.
-- **`create_llm_client()` & `create_helper_llm_client()`**: Support `LLM_HELPER_MODEL` (separate RPM/TPM bucket for planning/transformation) and same-provider `LLM_FALLBACKS` inheritance (`base_url` and `api_key` default to `LLM_BASE_URL` and `LLM_API_KEY` when omitted).
+- **`BaseLLMClient` (`src/llm/base.py`):** `Protocol` defining `model: str`, `generate(...) -> str`, and `stream(...) -> Iterator[str]` so any OpenAI-compatible API, local Ollama, or test fake is interchangeable.
+- **`StandardLLMClient` (`src/llm/llm_client.py`):** Provider-agnostic `POST <base_url>/chat/completions` REST + SSE client (`LLM_TIMEOUT_SECONDS` default `90s`, `LLM_MAX_RETRIES` default `4`, `LLM_RETRY_BASE_SECONDS=2.0`, `LLM_RETRY_MAX_WAIT_SECONDS=60.0`), parsing `Retry-After`, `x-ratelimit-reset-tokens`, and `x-ratelimit-reset-requests` headers with capped jittered exponential backoff on transient HTTP errors (`429`, `500`, `502`, `503`) and network/timeout errors (skipping retries on `429` when `_is_single_request_over_limit` detects a single request exceeds the model's TPM limit).
+- **`FallbackLLMClient`:** Fails over across configured endpoints on errors, timeouts, or pre-first-token stream failures, placing failed endpoints on cooldown (`60s` standard, `300s` for `401`/`403`/`Invalid API Key`/`tier_not_allowed`) and backing off across exhausted rounds (`LLM_MAX_RETRIES - 1`).
+- **Factories:**
+  - `create_llm_client()`: Reads `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, and optional `LLM_FALLBACKS` JSON array (inheriting `LLM_BASE_URL` and `LLM_API_KEY` when omitted in a fallback entry).
+  - `create_helper_llm_client()`: Builds an optional `StandardLLMClient` from `LLM_HELPER_MODEL` (separate RPM/TPM bucket for query transformation, completeness planning, and out-of-scope checks; returns `None` when unset).
+  - `create_ner_llm_client()`: Builds a dedicated `StandardLLMClient` from `LLM_NER_MODEL` (default `timeout=120s`) with full `LLM_MAX_RETRIES` for batch NER extraction without failing over to lower-RPD chat fallbacks; falls back to `create_llm_client()` when unset.
 
 ---
 
 ## 4. Modular Web UI (`web/`)
 
-- **Backend (`web/main.py`):** FastAPI app serving `/`, `/static`, `/query/stream` (SSE), and `/conversations` CRUD (`GET`, `PATCH`, `DELETE`).
-- **Templates (`web/templates/`):** `index.html` shell + Jinja2 partials in `partials/` (`sidebar.html`, `header.html`, `composer.html`, `welcome.html`).
-- **Static Assets (`web/static/`):** Modular CSS (`tokens.css`, `layout.css`, `chat.css`, `composer.css`) and zero-build ES modules (`main.js`, `api.js`, `chat.js`, `sidebar.js`, `markdown.js` using `marked` + `DOMPurify`).
+- **Backend (`web/main.py`):** FastAPI app whose `lifespan` initializes `LegalChunkEmbedder`, `QdrantVectorStore`, optional `CrossEncoderReranker` (`ENABLE_RERANK`), `RAGPipeline` (`use_graph=USE_GRAPH`), and `LegalAgent` backed by `SQLiteSessionStore(CHAT_DB_PATH)`.
+  - `GET /`: Serves `index.html`.
+  - `POST /query`: Synchronous query endpoint (`QueryRequest` → `QueryResponse`).
+  - `POST /query/stream`: SSE endpoint emitting `step`, `token`, `final`, and `error` events.
+  - `/conversations`: Conversation CRUD (`GET /conversations`, `GET /conversations/{session_id}`, `PATCH /conversations/{session_id}`, `DELETE /conversations/{session_id}`).
+  - `GET /health`: Readiness & active session count check.
+- **Templates (`web/templates/`):** `index.html` shell (3-pane layout with confirmation `<dialog id="confirmDialog">` and `<div id="toastRegion">`) + Jinja2 partials in `partials/` (`sidebar.html`, `header.html`, `composer.html`, `drawer.html`, `welcome.html`).
+- **Static Assets (`web/static/`):** Modular CSS (`tokens.css`, `layout.css`, `chat.css`, `composer.css`, `drawer.css`) and zero-build ES modules (`main.js`, `api.js`, `chat.js`, `drawer.js`, `sidebar.js`, `markdown.js` using `marked` + `DOMPurify`):
+  - `drawer.js` (`createDrawerController`): Powers the right-hand **Citations & Procedure Inspector** drawer (`drawer.html`) with a **Citations** tab (Prev/Next navigation, status badge, Provision excerpt, and citation list) and a **Procedure** tab (step progress bar, office/timeline/fee grid, and required documents).
+  - `chat.js` (`createChatController`): Renders starter prompts, live thinking steps, streaming Markdown answers, intent badges, inline Procedure cards (`Inspect Procedure →`), clickable `Citations (N)` pills, Copy/Regenerate actions, and stream abort control.
+  - `sidebar.js` & `main.js`: Manage dark/light theme persistence (`bizzguide_theme`), collapsible/mobile sidebar, date-grouped & searchable Conversation history with inline rename and delete confirmation, and active Procedure header indicator.

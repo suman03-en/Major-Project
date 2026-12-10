@@ -1,22 +1,59 @@
 import re
 import unicodedata
 
-# Curated Nepali legal OCR confusion-pair fix map (zero-LLM deterministic cleanup)
+# Minimal curated dictionary for irregular Nepali legal OCR typos that cannot
+# be expressed as general morphological/diacritic rules.
 NEPALI_LEGAL_OCR_FIXES: dict[str, str] = {
     "भुन्नाले": "भन्नाले",
     "कम्त्रीमा": "कम्तीमा",
     "पनिछ": "पर्नेछ",
     "कम्पर्नी": "कम्पनी",
     "प्रचेलित": "प्रचलित",
-    "सम्झन् पर्छ": "सम्झनु पर्छ",
-    "सम्झन्पर्छ": "सम्झनुपर्छ",
-    "गर्न् पर्छ": "गर्नु पर्छ",
-    "हुन् पर्छ": "हुनु पर्छ",
-    "सक्नेछन": "सक्नेछन्",
+    "परामशे": "परामर्श",
+    "सम्झनुपछे": "सम्झनुपर्छ",
+    "दतो शुल्क": "दर्ता शुल्क",
+    "क्नै": "कुनै",
+    "परिवर्नन": "परिवर्तन",
+    "सस्थापना": "संस्थापना",
+    "का गजात": "कागजात",
+    "विवणहरु": "विवरणहरु",
+    "शेयरथनी": "शेयरधनी",
+    "समयममा": "समयमा",
+    "जानरी": "जारी",
+    "जाकारी": "जानकारी",
+    "पने गएकोमा": "पर्न गएकोमा",
+    "नभएको क्रा": "नभएको कुरा",
+    "रहेको क्रा": "रहेको कुरा",
+    "मेरो-हाम्रो छ": "मेरो÷हाम्रो मञ्जुरी छ",
 }
 
 _OCR_FIX_PATTERN = re.compile(
     "|".join(re.escape(k) for k in sorted(NEPALI_LEGAL_OCR_FIXES, key=len, reverse=True))
+)
+
+# General morphological & diacritic OCR normalization rules for Surya Devanagari output
+_GENERAL_DEVANAGARI_OCR_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    # Double/misplaced reph or anusvara in 'पर्ने' verb forms (e.g. गर्नुर्पर्ने, हुनुर्पनें, हुनुपनेछ, पनेछ)
+    (re.compile(r"र्प(?:र्)?न[ेै]ं?"), "पर्ने"),
+    (re.compile(r"गनुपने"), "गर्नुपर्ने"),
+    (re.compile(r"(?<![क-ह])पनेछ"), "पर्नेछ"),
+    (re.compile(r"([ननु])पने(छ|छन|छन्)?"), r"\1पर्ने\2"),
+    (re.compile(r"गराउनुपर्न(?=\s)"), "गराउनुपर्ने"),
+    (re.compile(r"गनुे"), "गर्ने"),
+    # Missing 'ु' matra in '-नु' infinitives before पर्छ/पर्ने or standalone (सम्झन्, गर्न्, हुन्, अपनाउन्, गरिसक्न्)
+    (re.compile(r"(सम्झ|गर्|हु|सक्|अपनाउ|गरिसक्)न्(?=\s*(?:पर्छ|पर्ने|पर्न|\s|[।,]|$))"), r"\1नु"),
+    # Trailing halanta / missing halanta on '-नेछ' / '-नेछन्'
+    (re.compile(r"सक्नेछ्(?=\s|[।,]|$)"), "सक्नेछ"),
+    (re.compile(r"सक्नेछन(?=\s|[।,]|$)"), "सक्नेछन्"),
+    # Systematic amendment & legal stem confusions
+    (re.compile(r"सं[शस]ोधन(?:द्ध|द्द|द्व)ारा"), "संशोधनद्वारा"),
+    (re.compile(r"र्दाश्रो"), "दोश्रो"),
+    (re.compile(r"रजिष्टार"), "रजिष्ट्रार"),
+    (re.compile(r"उद्घघोषण"), "उद्घोषण"),
+    (re.compile(r"सङख्या"), "सङ्ख्या"),
+    (re.compile(r"पहुुंच"), "पहुँच"),
+    (re.compile(r"पारिश्रामिक"), "पारिश्रमिक"),
+    (re.compile(r"विषयवस्त्रु"), "विषयवस्तु"),
 )
 
 
@@ -60,6 +97,16 @@ class TextCleaner:
         # Strip intermediate page-marker lines if present
         text = re.sub(r"^===\s*PAGE\s+\d+\s*===\s*$", "", text, flags=re.MULTILINE)
 
+        # Collapse horizontal runs of spaces before OCR normalization so multi-word
+        # dictionary keys (e.g. "दतो शुल्क") match even with double spaces.
+        text = re.sub(r" +", " ", text)
+
+        # Apply general morphological OCR rules and irregular fix map (zero-LLM)
+        # before footnote/line-level regexes so fixed tokens match cleanly.
+        for pattern, replacement in _GENERAL_DEVANAGARI_OCR_RULES:
+            text = pattern.sub(replacement, text)
+        text = _OCR_FIX_PATTERN.sub(lambda m: NEPALI_LEGAL_OCR_FIXES[m.group(0)], text)
+
         # ── Standard Cleanup (OCR + digital) ─────────────────────────────
         # Remove the lawcommission header/footer URL
         text = re.sub(r"www\.lawcommission\.gov\.np", "", text, flags=re.IGNORECASE)
@@ -85,8 +132,5 @@ class TextCleaner:
 
         # Replace 3 or more newlines with double newlines
         text = re.sub(r"\n{3,}", "\n\n", text)
-
-        # Apply curated Nepali legal OCR confusion-pair fixes (zero-LLM)
-        text = _OCR_FIX_PATTERN.sub(lambda m: NEPALI_LEGAL_OCR_FIXES[m.group(0)], text)
 
         return text.strip()

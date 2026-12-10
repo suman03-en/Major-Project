@@ -6,7 +6,7 @@ Orchestrates the full Retrieval-Augmented Generation flow:
   1. Encode query → hybrid search in Qdrant → (optional) cross-encoder rerank
   2. Query Neo4j graph for procedural steps matching retrieved chunks
   3. Assemble context (chunk text + structured graph steps)
-  4. Generate grounded answer via Mistral LLM
+  4. Generate grounded answer via the configured LLM
 
 Usage:
     from src.rag.rag_pipeline import RAGPipeline

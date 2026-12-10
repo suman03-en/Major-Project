@@ -262,7 +262,17 @@ def classify_page(page) -> PageRoute:
 
 
 _GARBLED_PAREN_RE = re.compile(r"९[०-९क-ह]{1,3}०")
-_GARBLED_MARKERS = ("पररच्छेद", "नि् नाले", "प्रार्िेट", "पम्ललक", "रम्जष्ट्रार")
+_GARBLED_MARKERS = (
+    "पररच्छेद",
+    "नि् नाले",
+    "प्रार्िेट",
+    "पम्ललक",
+    "रम्जष्ट्रार",
+    "ननर्देनिका",
+    "संिोधन",
+    "रनिष्ट्रार",
+    "कायाालय",
+)
 
 
 def is_garbled_nepali_text(text: str) -> bool:
