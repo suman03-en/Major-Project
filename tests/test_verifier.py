@@ -641,6 +641,97 @@ class TestVerificationLayerRetrievalGrounding(unittest.TestCase):
         self.assertIn("[Unverified]", resp.answer)
         self.assertIn("50,000", resp.answer)
 
+    def test_clause_and_subclause_validation_flags_fabricated_clauses(self) -> None:
+        provisions = [
+            {
+                "chunk_id": "c-5-1-a",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "hierarchy": {"sec": 5, "sub": 1, "clause": "क"},
+                "status": "active",
+                "text": "प्राइभेट कम्पनी दर्ता सम्बन्धी व्यवस्था।",
+            },
+            {
+                "chunk_id": "c-5-1-b-1",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "hierarchy": {"sec": 5, "sub": 1, "clause": "ख", "sub_cl": "१"},
+                "status": "active",
+                "text": "पब्लिक कम्पनीको न्यूनतम शेयरधनी संख्या।",
+            },
+        ]
+        verifier = VerificationLayer()
+        ok = verifier.verify(
+            "दफा ५ को उपदफा (१) को खण्ड (ख) को उपखण्ड (१) अनुसार न्यूनतम शेयरधनी हुनुपर्छ।",
+            chunks=provisions,
+        )
+        self.assertTrue(ok.is_valid)
+        self.assertEqual(ok.ungrounded_citations, [])
+
+        bad_cl = verifier.verify(
+            "दफा ५ को उपदफा (१) को खण्ड (घ) अनुसार न्यूनतम शेयरधनी हुनुपर्छ।",
+            chunks=provisions,
+        )
+        self.assertFalse(bad_cl.is_valid)
+        self.assertTrue(any("घ" in c for c in bad_cl.ungrounded_citations))
+
+        bad_subcl = verifier.verify(
+            "दफा ५(१) को खण्ड (ख) को उपखण्ड (३) अनुसार शेयरधनी चाहिन्छ।",
+            chunks=provisions,
+        )
+        self.assertFalse(bad_subcl.is_valid)
+        self.assertTrue(any("३" in c for c in bad_subcl.ungrounded_citations))
+
+    def test_authority_category_mismatch_flags_directive_claimed_as_statutory(self) -> None:
+        provisions = [
+            {
+                "chunk_id": "dir-4",
+                "act_source": "company_nirdesika_2072",
+                "act_title": "कम्पनी निर्देशिका, २०७२",
+                "hierarchy": {"sec": 4},
+                "authority_tier": 5,
+                "source_type": "Directive",
+                "requirement_category": "Administrative",
+                "status": "active",
+                "text": "कम्पनी दर्ता गर्दा अनलाइन फाराम र पासपोर्ट साइजको फोटो अपलोड गर्नुपर्नेछ।",
+            }
+        ]
+        verifier = VerificationLayer()
+        bad = verifier.verify(
+            "कम्पनी निर्देशिका, २०७२ को दफा ४ अनुसार फोटो अपलोड गर्नु Statutory ऐनद्वारा अनिवार्य व्यवस्था हो।",
+            chunks=provisions,
+        )
+        self.assertFalse(bad.is_valid)
+        self.assertTrue(bad.authority_mismatches)
+        self.assertTrue(any("Authority" in w or "Administrative" in w for w in bad.warnings))
+
+    def test_conditionality_warning_when_proviso_omitted(self) -> None:
+        provisions = [
+            {
+                "chunk_id": "c-6-1",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "hierarchy": {"sec": 6, "sub": 1},
+                "provisos": ["तर विदेशी कम्पनीको हकमा पूर्व स्वीकृति लिनु पर्नेछ।"],
+                "status": "active",
+                "text": "कम्पनीले शेयर जारी गर्न सक्नेछ।",
+            }
+        ]
+        verifier = VerificationLayer()
+        bad = verifier.verify(
+            "दफा ६(१) अनुसार कम्पनीले शेयर जारी गर्न सक्नेछ। Conditionality: Mandatory. Exception: None.",
+            chunks=provisions,
+        )
+        self.assertFalse(bad.is_valid)
+        self.assertTrue(bad.conditionality_warnings)
+
+        ok = verifier.verify(
+            "दफा ६(१) अनुसार कम्पनीले शेयर जारी गर्न सक्नेछ, तर विदेशी कम्पनीको हकमा पूर्व स्वीकृति लिनु पर्नेछ। Conditionality: Conditional.",
+            chunks=provisions,
+        )
+        self.assertTrue(ok.is_valid)
+        self.assertEqual(ok.conditionality_warnings, [])
+
 
 if __name__ == "__main__":
     unittest.main()

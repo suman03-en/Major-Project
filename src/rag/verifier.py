@@ -49,10 +49,25 @@ _SUBSECTION_OF_SECTION_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_CLAUSE_CITE_PATTERN = re.compile(
+    r"(?:दफा\s*([०-९\d]+)(?:[^।\n]{0,40}?(?:उपदफा\s*)?\(\s*([०-९\d]+)\s*\))?[^।\n]{0,30}?(?:को\s*)?खण्ड\s*\(\s*([क-हa-zA-Z०-९\d]+)\s*\)"
+    r"|दफा\s*([०-९\d]+)\s*\(\s*([०-९\d]+)\s*\)\s*\(\s*([क-ह])\s*\)"
+    r"|(?:Sections?|Sec\.?)\s+([०-९\d]+)(?:[^.\n]{0,40}?\(\s*([०-९\d]+)\s*\))?[^.\n]{0,30}?Clause\s*\(\s*([a-zA-Z\d]+)\s*\))",
+    re.IGNORECASE,
+)
+
+_SUBCLAUSE_CITE_PATTERN = re.compile(
+    r"(?:दफा\s*([०-९\d]+)(?:[^।\n]{0,40}?(?:उपदफा\s*)?\(\s*([०-९\d]+)\s*\))?[^।\n]{0,40}?खण्ड\s*\(\s*([क-हa-zA-Z०-९\d]+)\s*\)[^।\n]{0,25}?(?:को\s*)?उपखण्ड\s*\(\s*([०-९\d]+|[a-zA-Z]+)\s*\)"
+    r"|(?:Sections?|Sec\.?)\s+([०-९\d]+)(?:[^.\n]{0,40}?\(\s*([०-९\d]+)\s*\))?[^.\n]{0,40}?Clause\s*\(\s*([a-zA-Z\d]+)\s*\)[^.\n]{0,25}?Sub-?clause\s*\(\s*([०-९\d]+|[a-zA-Z]+)\s*\))",
+    re.IGNORECASE,
+)
+
+_CLAUSE_LINE_MARKER_PATTERN = re.compile(r"(?:^|\n)\s*\(\s*([क-ह])\s*\)")
+
 _SUBSECTION_LINE_MARKER_PATTERN = re.compile(r"(?:^|\n)\s*\(\s*([०-९\d]+)\s*\)")
 
 _NEPALI_ACT_PATTERN = re.compile(
-    r"([\u0900-\u097F]+(?:\s+[\u0900-\u097F]+){0,3}\s+(?:ऐन|नियमावली)(?:,?\s*[०-९\d]{4})?)"
+    r"([\u0900-\u097F]+(?:\s+[\u0900-\u097F]+){0,3}\s+(?:ऐन|नियमावली|निर्देशिका)(?:,?\s*[०-९\d]{4})?)"
 )
 
 _ENGLISH_ACT_PATTERN = re.compile(
@@ -60,7 +75,7 @@ _ENGLISH_ACT_PATTERN = re.compile(
 )
 
 _ACT_SECTION_PAIR_NEPALI = re.compile(
-    r"([\u0900-\u097F]+(?:\s+[\u0900-\u097F]+){0,3}\s+(?:ऐन|नियमावली)(?:,?\s*[०-९\d]{4})?)"
+    r"([\u0900-\u097F]+(?:\s+[\u0900-\u097F]+){0,3}\s+(?:ऐन|नियमावली|निर्देशिका)(?:,?\s*[०-९\d]{4})?)"
     r"\s*(?:,\s*|\s+को\s+|\s+अनुसार\s+|\s*बमोजिम\s+)"
     r"दफा\s*([०-९\d]+)"
 )
@@ -97,6 +112,9 @@ _ACT_TOKEN_MAP: dict[str, str] = {
     "फर्म": "firm",
     "ऐन": "act",
     "नियमावली": "regulation",
+    "निर्देशिका": "directive",
+    "nirdesika": "directive",
+    "directive": "directive",
     "regulations": "regulation",
     "rules": "regulation",
 }
@@ -178,6 +196,8 @@ class _ActRef:
 class _GroundingContext:
     sections: frozenset[int]
     subsections: frozenset[tuple[int, int]]
+    clauses: frozenset[tuple[int, int | None, str]]
+    subclauses: frozenset[tuple[int, str, str]]
     acts: tuple[_ActRef, ...]
     act_sections: tuple[tuple[_ActRef, frozenset[int]], ...]
     corpus_text: str
@@ -208,7 +228,7 @@ def _clean_nepali_act_phrase(phrase: str) -> str | None:
         words.pop(0)
     if len(words) < 2 or words[0] in _NEPALI_GENERIC_PREFIXES:
         return None
-    if words[-1] == "नियमावली" and not re.search(r"[०-९\d]{4}", phrase):
+    if words[-1] in ("नियमावली", "निर्देशिका") and not re.search(r"[०-९\d]{4}", phrase):
         return None
     return " ".join(words)
 
@@ -251,6 +271,8 @@ class VerificationResult:
     ungrounded_citations: list[str] = field(default_factory=list)
     ungrounded_claims: list[str] = field(default_factory=list)
     inactive_provisions: list[dict[str, Any]] = field(default_factory=list)
+    authority_mismatches: list[str] = field(default_factory=list)
+    conditionality_warnings: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -508,6 +530,84 @@ class VerificationLayer:
         return pairs
 
     @staticmethod
+    def _normalize_marker(raw: Any) -> str:
+        """Normalize Clause/Sub-clause marker (Devanagari digits -> ASCII, strip parens)."""
+        return str(raw or "").strip().strip("()").translate(_DEVANAGARI_DIGITS).lower()
+
+    @classmethod
+    def _collect_grounded_clauses_and_subclauses(
+        cls,
+        provisions: list[dict[str, Any]],
+    ) -> tuple[set[tuple[int, int | None, str]], set[tuple[int, str, str]]]:
+        """Return grounded ``(sec, sub, clause)`` and ``(sec, clause, sub_cl)`` sets."""
+        clauses: set[tuple[int, int | None, str]] = set()
+        subclauses: set[tuple[int, str, str]] = set()
+        for provision in provisions:
+            h = provision.get("hierarchy") or {}
+            sec = _to_int_section(h.get("sec"))
+            if sec is None:
+                continue
+            sub = _to_int_section(h.get("sub"))
+            raw_cl = h.get("clause")
+            norm_cl = cls._normalize_marker(raw_cl) if raw_cl else ""
+            if norm_cl:
+                clauses.add((sec, sub, norm_cl))
+                clauses.add((sec, None, norm_cl))
+            raw_subcl = h.get("sub_cl")
+            norm_subcl = cls._normalize_marker(raw_subcl) if raw_subcl else ""
+            if norm_cl and norm_subcl:
+                subclauses.add((sec, norm_cl, norm_subcl))
+
+            prov_type = str(provision.get("type") or "").strip().lower()
+            if prov_type != "section_summary":
+                body = provision.get("text")
+                if isinstance(body, str) and body:
+                    for match in _CLAUSE_LINE_MARKER_PATTERN.finditer(body):
+                        cl_mark = cls._normalize_marker(match.group(1))
+                        if cl_mark:
+                            clauses.add((sec, sub, cl_mark))
+                            clauses.add((sec, None, cl_mark))
+        return clauses, subclauses
+
+    @classmethod
+    def _extract_cited_clauses(cls, answer: str) -> list[tuple[int, int | None, str, str]]:
+        """Extract ``(sec, sub_or_None, norm_clause, raw_label)`` tuples from *answer*."""
+        cited: list[tuple[int, int | None, str, str]] = []
+        seen: set[tuple[int, int | None, str]] = set()
+        for m in _CLAUSE_CITE_PATTERN.finditer(answer):
+            raw_sec = m.group(1) or m.group(4) or m.group(7)
+            raw_sub = m.group(2) or m.group(5) or m.group(8)
+            raw_cl = m.group(3) or m.group(6) or m.group(9)
+            sec = nepali_to_int(raw_sec) if raw_sec else None
+            sub = nepali_to_int(raw_sub) if raw_sub else None
+            cl = cls._normalize_marker(raw_cl)
+            if sec is None or not cl or (sec, sub, cl) in seen:
+                continue
+            seen.add((sec, sub, cl))
+            cited.append((sec, sub, cl, f"दफा {raw_sec} खण्ड ({raw_cl})"))
+        return cited
+
+    @classmethod
+    def _extract_cited_subclauses(cls, answer: str) -> list[tuple[int, int | None, str, str, str]]:
+        """Extract ``(sec, sub, norm_clause, norm_sub_cl, raw_label)`` tuples."""
+        cited: list[tuple[int, int | None, str, str, str]] = []
+        seen: set[tuple[int, str, str]] = set()
+        for m in _SUBCLAUSE_CITE_PATTERN.finditer(answer):
+            raw_sec = m.group(1) or m.group(5)
+            raw_sub = m.group(2) or m.group(6)
+            raw_cl = m.group(3) or m.group(7)
+            raw_subcl = m.group(4) or m.group(8)
+            sec = nepali_to_int(raw_sec) if raw_sec else None
+            sub = nepali_to_int(raw_sub) if raw_sub else None
+            cl = cls._normalize_marker(raw_cl)
+            subcl = cls._normalize_marker(raw_subcl)
+            if sec is None or not cl or not subcl or (sec, cl, subcl) in seen:
+                continue
+            seen.add((sec, cl, subcl))
+            cited.append((sec, sub, cl, subcl, f"दफा {raw_sec} खण्ड ({raw_cl}) उपखण्ड ({raw_subcl})"))
+        return cited
+
+    @staticmethod
     def _extract_cited_subsections(answer: str) -> list[tuple[int, int, str]]:
         """Extract ``(sec_int, sub_int, raw_citation)`` pairs from *answer* in order."""
         seen: set[tuple[int, int]] = set()
@@ -588,6 +688,12 @@ class VerificationLayer:
                 val = provision.get(key)
                 if isinstance(val, str) and val.strip():
                     parts.append(val.strip())
+            for proviso in provision.get("provisos") or []:
+                if isinstance(proviso, str) and proviso.strip():
+                    parts.append(proviso.strip())
+            for explanation in provision.get("explanations") or []:
+                if isinstance(explanation, str) and explanation.strip():
+                    parts.append(explanation.strip())
             h = provision.get("hierarchy") or {}
             for key in ("sec_title", "act_name"):
                 val = h.get(key)
@@ -626,9 +732,12 @@ class VerificationLayer:
         corpus_text, corpus_tokens, corpus_numbers = cls._collect_retrieved_corpus(
             provisions, procedures
         )
+        clauses, subclauses = cls._collect_grounded_clauses_and_subclauses(provisions)
         return _GroundingContext(
             sections=frozenset(cls._collect_grounded_sections(provisions, procedures)),
             subsections=frozenset(cls._collect_grounded_subsections(provisions, procedures)),
+            clauses=frozenset(clauses),
+            subclauses=frozenset(subclauses),
             acts=tuple(cls._collect_grounded_acts(provisions, procedures)),
             act_sections=tuple(cls._collect_act_section_map(provisions)),
             corpus_text=corpus_text,
@@ -673,8 +782,11 @@ class VerificationLayer:
 
     @classmethod
     def _extract_non_citation_numbers(cls, sentence: str) -> set[str]:
-        """Extract quantitative numbers from *sentence*, ignoring section/subsection/year refs."""
-        stripped = _SUBSECTION_OF_SECTION_PATTERN.sub(" ", sentence)
+        """Extract quantitative numbers from *sentence*, ignoring section/subsection/clause refs."""
+        stripped = _SUBCLAUSE_CITE_PATTERN.sub(" ", sentence)
+        stripped = _CLAUSE_CITE_PATTERN.sub(" ", stripped)
+        stripped = re.sub(r"(?:को\s*)?(?:उपदफा|खण्ड|उपखण्ड|sub-?sections?|clause|sub-?clause)\s*\([^)]+\)", " ", stripped, flags=re.IGNORECASE)
+        stripped = _SUBSECTION_OF_SECTION_PATTERN.sub(" ", stripped)
         stripped = _SUBSECTION_GROUP_PATTERN.sub(" ", stripped)
         stripped = _SUBSECTION_PATTERN.sub(" ", stripped)
         stripped = _SECTION_LIST_PATTERN.sub(" ", stripped)
@@ -689,12 +801,18 @@ class VerificationLayer:
         text: str,
         ctx: _GroundingContext,
     ) -> list[str]:
-        """Collect ungrounded Section, Subsection, Act, and Act-Section citations in *text*."""
+        """Collect ungrounded Section, Subsection, Clause, Sub-clause, and Act citations in *text*."""
         bad: list[str] = [
             raw for sec, raw in cls._extract_cited_sections(text) if sec not in ctx.sections
         ]
         for sec, sub, raw in cls._extract_cited_subsections(text):
             if sec in ctx.sections and (sec, sub) not in ctx.subsections:
+                bad.append(raw)
+        for sec, sub, cl, raw in cls._extract_cited_clauses(text):
+            if sec in ctx.sections and (sec, sub, cl) not in ctx.clauses and (sec, None, cl) not in ctx.clauses:
+                bad.append(raw)
+        for sec, _sub, cl, subcl, raw in cls._extract_cited_subclauses(text):
+            if sec in ctx.sections and (sec, cl, subcl) not in ctx.subclauses:
                 bad.append(raw)
         for act in cls._extract_cited_acts(text):
             if not cls._is_act_grounded(act, ctx.acts):
@@ -757,6 +875,71 @@ class VerificationLayer:
         return ungrounded
 
     @staticmethod
+    def _evaluate_authority_mismatch(
+        answer: str,
+        provisions: list[dict[str, Any]],
+    ) -> list[str]:
+        """Flag answers that label subordinate/administrative rules as Statutory obligations."""
+        tagged = [
+            p for p in provisions
+            if p.get("authority_tier") is not None or p.get("requirement_category")
+        ]
+        if not tagged:
+            return []
+        has_statutory = any(
+            (isinstance(p.get("authority_tier"), int) and p["authority_tier"] <= 2)
+            or p.get("requirement_category") == "Statutory"
+            for p in tagged
+        )
+        all_subordinate = all(
+            (isinstance(p.get("authority_tier"), int) and p["authority_tier"] >= 5)
+            or p.get("requirement_category") in ("Administrative", "Practical recommendation")
+            for p in tagged
+        )
+        if not has_statutory and all_subordinate and re.search(
+            r"\bStatutory\b|ऐनद्वारा अनिवार्य|कानूनी बाध्यता|statutory obligation|mandated by the Act",
+            answer,
+            re.IGNORECASE,
+        ):
+            return [
+                "Retrieved source is subordinate/administrative (Directive/Notice), not Statutory Act authority"
+            ]
+        return []
+
+    @staticmethod
+    def _evaluate_conditionality(
+        answer: str,
+        provisions: list[dict[str, Any]],
+    ) -> list[str]:
+        """Flag answers that omit retrieved provisos or mark conditional rules as unconditionally Mandatory."""
+        provisos = [
+            prov.strip()
+            for p in provisions
+            for prov in (p.get("provisos") or [])
+            if isinstance(prov, str) and prov.strip()
+        ]
+        if not provisos:
+            return []
+        cleaned = re.sub(
+            r"Exception\s*:\s*(?:None|N/?A|छैन)\b|Conditionality\s*:\s*Mandatory\b",
+            " ",
+            answer,
+            flags=re.IGNORECASE,
+        )
+        has_exception_signal = bool(
+            re.search(
+                r"(?:तर|अपवाद|शर्त|बाहेक|प्रतिबन्धात्मक|\bproviso\b|\bexcept\b|\bunless\b|\bconditional\b|\bexempt)",
+                cleaned,
+                re.IGNORECASE,
+            )
+        )
+        if not has_exception_signal:
+            return [
+                "Retrieved provision includes a proviso/exception not reflected in the answer"
+            ]
+        return []
+
+    @staticmethod
     def audit_claims(
         answer: str,
         chunks: list[dict[str, Any]],
@@ -810,6 +993,8 @@ class VerificationLayer:
         ungrounded_citations = self._collect_citation_failures(answer, ctx)
         claim_failures = self._evaluate_claims(answer, ctx)
         ungrounded_claims = [claim for claim, _ in claim_failures]
+        authority_mismatches = self._evaluate_authority_mismatch(answer, grounding_provisions)
+        conditionality_warnings = self._evaluate_conditionality(answer, grounding_provisions)
 
         warnings: list[str] = []
 
@@ -831,6 +1016,12 @@ class VerificationLayer:
                 + "."
             )
 
+        for msg in authority_mismatches:
+            warnings.append(f"⚠️ Authority Mismatch Warning: {msg}.")
+
+        for msg in conditionality_warnings:
+            warnings.append(f"⚠️ Conditionality Warning: {msg}.")
+
         for claim, reason in claim_failures:
             warnings.append(
                 f"⚠️ Unsupported Claim [Unverified]: \"{claim}\" ({reason})."
@@ -842,11 +1033,19 @@ class VerificationLayer:
 
         return VerificationResult(
             answer=verified_answer,
-            is_valid=not inactive_provisions and not ungrounded_citations and not ungrounded_claims,
+            is_valid=(
+                not inactive_provisions
+                and not ungrounded_citations
+                and not ungrounded_claims
+                and not authority_mismatches
+                and not conditionality_warnings
+            ),
             cited_sections=cited_sections,
             cited_acts=cited_acts,
             ungrounded_citations=ungrounded_citations,
             ungrounded_claims=ungrounded_claims,
             inactive_provisions=inactive_provisions,
+            authority_mismatches=authority_mismatches,
+            conditionality_warnings=conditionality_warnings,
             warnings=warnings,
         )
