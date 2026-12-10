@@ -149,12 +149,12 @@ def _expand_legal_query(query: str) -> str:
     return f"{query} {' '.join(expansions)}"
 
 
-def _authority_rank_key(chunk: dict[str, Any]) -> float:
+def _authority_rank_key(chunk: dict[str, Any], tier_step: float = 0.01) -> float:
     """Score chunk combining retrieval score with 7-tier Authority Tier bonus."""
     base_score = float(chunk.get("score") or 0.0)
     tier = chunk.get("authority_tier")
     if isinstance(tier, int) and 1 <= tier <= 7:
-        return base_score + (8 - tier) * 0.05
+        return base_score + (8 - tier) * tier_step
     return base_score
 
 
@@ -162,7 +162,10 @@ def _prioritize_by_authority(chunks: list[dict[str, Any]]) -> list[dict[str, Any
     """Stable-sort Provisions so higher-authority instruments rank ahead at similar relevance."""
     if len(chunks) <= 1:
         return chunks
-    return sorted(chunks, key=_authority_rank_key, reverse=True)
+    max_score = max((float(c.get("score") or 0.0) for c in chunks), default=0.0)
+    # RRF fusion scores sit near 0.01-0.05; keep tier bonus gentle so weak Tier 2 never beats #1 Tier 5
+    tier_step = 0.002 if 0.0 < max_score < 0.2 else 0.01
+    return sorted(chunks, key=lambda c: _authority_rank_key(c, tier_step), reverse=True)
 
 
 def _extract_section_numbers(query: str) -> list[int]:
@@ -353,6 +356,8 @@ class RAGPipeline:
         query: str,
         top_k: int | None = None,
         act_filter: str | None = None,
+        authority_tiers: list[int] | None = None,
+        requirement_category: str | None = None,
     ) -> list[dict[str, Any]]:
         """
         Encode the query and retrieve the most relevant chunks from Qdrant.
@@ -389,13 +394,18 @@ class RAGPipeline:
         else:
             fetch_k = k * CONTEXT_OVERFETCH
 
-        results = self.vector_store.search(
-            query_dense=query_dense,
-            query_sparse=query_sparse,
-            search_type=self.search_type,
-            top_k=fetch_k,
-            act_filter=act_filter,
-        )
+        search_kwargs: dict[str, Any] = {
+            "query_dense": query_dense,
+            "query_sparse": query_sparse,
+            "search_type": self.search_type,
+            "top_k": fetch_k,
+            "act_filter": act_filter,
+        }
+        if authority_tiers is not None:
+            search_kwargs["authority_tiers"] = authority_tiers
+        if requirement_category is not None:
+            search_kwargs["requirement_category"] = requirement_category
+        results = self.vector_store.search(**search_kwargs)
 
         # Filter out empty or stub chunks (section headers with no text)
         results = [
@@ -427,9 +437,17 @@ class RAGPipeline:
         query: str,
         top_k: int = 8,
         act_filter: str | None = None,
+        authority_tiers: list[int] | None = None,
+        requirement_category: str | None = None,
     ) -> list[dict[str, Any]]:
         """Search statutory provisions and procedural clauses in Qdrant."""
-        return self.retrieve_chunks(query, top_k=top_k, act_filter=act_filter)
+        return self.retrieve_chunks(
+            query,
+            top_k=top_k,
+            act_filter=act_filter,
+            authority_tiers=authority_tiers,
+            requirement_category=requirement_category,
+        )
 
     # ------------------------------------------------------------------
     # Stage 2: Retrieve structured steps from Neo4j graph
@@ -675,7 +693,7 @@ class RAGPipeline:
         page_line = f"\n  पृष्ठ: {page}" if page is not None else ""
         block = (
             f"[सन्दर्भ {index}]\n"
-            f"  ऐन: {act}\n"
+            f"  कानूनी स्रोत: {act}\n"
             f"  स्थान: {hierarchy}{meta_line}{page_line}\n"
             f"  📌 उद्धृत गर्नुहोस्: {citation}\n"
             f"  पाठ: {text}"
@@ -755,11 +773,11 @@ class RAGPipeline:
             else None
         )
         formatted: list[dict[str, Any]] = []
-        seen: set[tuple[Any, Any, Any, Any]] = set()
+        seen: set[tuple[Any, Any, Any, Any, Any]] = set()
         for chunk in chunks:
             act = str(chunk.get("act_source", "") or "Unknown")
             h = chunk.get("hierarchy") or {}
-            key = (act, h.get("sec"), h.get("sub"), h.get("clause"))
+            key = (act, h.get("sec"), h.get("sub"), h.get("clause"), h.get("sub_cl"))
             if key in seen:
                 continue
             seen.add(key)
@@ -1087,7 +1105,7 @@ class RAGPipeline:
         # 2b. Relevance gate — only short-circuit when BOTH vector reranker score
         #     is below threshold AND no graph procedures matched.
         if self.reranker and chunks and not graph_context:
-            top_score = chunks[0].get("score", 1.0)
+            top_score = max((float(c.get("score") or 0.0) for c in chunks), default=0.0)
             if top_score < RELEVANCE_THRESHOLD:
                 logger.info(
                     "Relevance gate: top score %.3f < %.3f and no graph match — skipping context for query: %s",

@@ -732,6 +732,83 @@ class TestVerificationLayerRetrievalGrounding(unittest.TestCase):
         self.assertTrue(ok.is_valid)
         self.assertEqual(ok.conditionality_warnings, [])
 
+    def test_ten_field_markdown_table_grounding_citations_and_conditionality(self) -> None:
+        provisions = [
+            {
+                "chunk_id": "act-43-1-a",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "authority_tier": 2,
+                "requirement_category": "Statutory",
+                "hierarchy": {"sec": 43, "sub": 1, "clause": "क"},
+                "provisos": ["तर धितोपत्र कानूनले नचाहिने भनेमा लिखत आवश्यक पर्दैन।"],
+                "amendment_note": "दोश्रो संशोधनद्वारा संशोधित",
+                "status": "active",
+                "text": "शेयर हस्तान्तरण गर्दा निवेदन र शुल्क पेश गर्नुपर्नेछ।",
+            }
+        ]
+        verifier = VerificationLayer()
+        good_table = (
+            "कम्पनी ऐन, २०६३ अनुसार शेयर दाखिल खारेज गर्दा निवेदन दिनुपर्छ।\n\n"
+            "| Requirement | Legal source | Section | Subsection | Clause | Applicability | Conditionality | Exception | Source verification | Interpretation |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| निवेदन र शुल्क पेश गर्ने | कम्पनी ऐन, २०६३ | ४३ | १ | क | शेयर खरिदकर्ता | Conditional | तर धितोपत्र कानूनले नचाहिने भनेमा लिखत आवश्यक पर्दैन | Verified | सामान्यतया लिखत चाहिन्छ |\n"
+        )
+        res_ok = verifier.verify(good_table, chunks=provisions)
+        self.assertTrue(res_ok.is_valid, f"Unexpected warnings: {res_ok.warnings}")
+        self.assertEqual(res_ok.ungrounded_claims, [])
+        self.assertEqual(res_ok.ungrounded_citations, [])
+        self.assertEqual(res_ok.conditionality_warnings, [])
+
+        bad_table_cite = (
+            "| Requirement | Legal source | Section | Subsection | Clause | Applicability | Conditionality | Exception | Source verification | Interpretation |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| शुल्क पेश गर्ने | कम्पनी ऐन, २०६३ | ४३ | ९ | क | खरिदकर्ता | Mandatory | None | Verified | गलत उपदफा |\n"
+        )
+        res_bad = verifier.verify(bad_table_cite, chunks=provisions)
+        self.assertFalse(res_bad.is_valid)
+        self.assertTrue(res_bad.ungrounded_citations)
+        self.assertTrue(res_bad.conditionality_warnings)
+
+    def test_clause_mismatch_under_wrong_subsection_and_mixed_authority_and_conflict(self) -> None:
+        provisions = [
+            {
+                "chunk_id": "act-5-1-a",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "authority_tier": 2,
+                "requirement_category": "Statutory",
+                "hierarchy": {"sec": 5, "sub": 1, "clause": "क"},
+                "status": "active",
+                "text": "प्राइभेट कम्पनी दर्ता दस्तुर रु. १,००० लाग्नेछ।",
+            },
+            {
+                "chunk_id": "dir-4",
+                "act_source": "company_nirdesika_2072",
+                "act_title": "कम्पनी निर्देशिका, २०७२",
+                "authority_tier": 5,
+                "requirement_category": "Administrative",
+                "hierarchy": {"sec": 4},
+                "status": "active",
+                "text": "अनलाइन फाराम दस्तुर रु. २,००० पेश गर्नुपर्नेछ।",
+            },
+        ]
+        verifier = VerificationLayer()
+        wrong_sub = verifier.verify(
+            "दफा ५ को उपदफा (२) को खण्ड (क) अनुसार दस्तुर लाग्नेछ।",
+            chunks=provisions,
+        )
+        self.assertFalse(wrong_sub.is_valid)
+        self.assertTrue(wrong_sub.ungrounded_citations)
+
+        mixed_bad = verifier.verify(
+            "कम्पनी निर्देशिका, २०७२ को दफा ४ अनुसार रु. २,००० शुल्क बुझाउनु Statutory ऐनद्वारा अनिवार्य व्यवस्था हो।",
+            chunks=provisions,
+        )
+        self.assertFalse(mixed_bad.is_valid)
+        self.assertTrue(mixed_bad.authority_mismatches)
+        self.assertTrue(mixed_bad.conflicts)
+
 
 if __name__ == "__main__":
     unittest.main()

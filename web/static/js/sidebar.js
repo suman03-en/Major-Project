@@ -109,7 +109,10 @@ export function renderConversationList({
             finished = true;
             const nextTitle = input.value.trim();
             if (nextTitle && nextTitle !== (item.title || '')) {
-                await onRename(item, nextTitle);
+                const ok = await onRename(item, nextTitle);
+                if (!ok && input.isConnected) {
+                    input.replaceWith(titleSpan);
+                }
             } else {
                 input.replaceWith(titleSpan);
             }

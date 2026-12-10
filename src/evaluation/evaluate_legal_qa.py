@@ -152,13 +152,19 @@ def score_eval_case(
     )
 
     if expected_insufficient:
-        passed = insufficiency_handled and not v_res.ungrounded_citations
+        passed = insufficiency_handled and not v_res.ungrounded_citations and not v_res.ungrounded_claims
     else:
-        passed = v_res.is_valid and expected_cited and no_forbidden_cited
+        act_slug = str(case.get("expected_act_slug") or "").strip()
+        act_matched = (
+            not act_slug
+            or any(c.get("act_slug") == act_slug or c.get("act_source") == act_slug for c in chunks)
+        )
+        passed = v_res.is_valid and expected_cited and no_forbidden_cited and act_matched
 
     return {
         "id": case["id"],
         "category": category,
+        "expected_insufficient": expected_insufficient,
         "passed": passed,
         "verifier_valid": v_res.is_valid,
         "sub_recall": sub_recall,
@@ -196,6 +202,8 @@ def summarize_eval_results(results: list[dict[str, Any]]) -> dict[str, Any]:
                 "citation_accuracy": 0.0,
                 "ungrounded_claim_rate": 0.0,
                 "authority_compliance": 0.0,
+                "insufficiency_handled": 0.0,
+                "structured_completeness": 0.0,
                 "overall_pass_rate": 0.0,
             },
             "by_category": {},
@@ -203,6 +211,8 @@ def summarize_eval_results(results: list[dict[str, Any]]) -> dict[str, Any]:
 
     def _avg(vals: list[float]) -> float:
         return round(sum(vals) / len(vals), 4) if vals else 0.0
+
+    retrieval_cases = [r for r in results if not r.get("expected_insufficient")]
 
     by_category: dict[str, dict[str, Any]] = {}
     for cat in sorted({str(r.get("category") or "unknown") for r in results}):
@@ -218,16 +228,18 @@ def summarize_eval_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         "total": n,
         "passed": sum(1 for r in results if r["passed"]),
         "retrieval": {
-            "section_recall": _avg([float(r["retrieval"]["section_recall"]) for r in results]),
-            "sub_recall": _avg([float(r["retrieval"]["sub_recall"]) for r in results]),
-            "clause_recall": _avg([float(r["retrieval"]["clause_recall"]) for r in results]),
-            "mrr": _avg([float(r["retrieval"]["mrr"]) for r in results]),
+            "section_recall": _avg([float(r["retrieval"]["section_recall"]) for r in retrieval_cases]),
+            "sub_recall": _avg([float(r["retrieval"]["sub_recall"]) for r in retrieval_cases]),
+            "clause_recall": _avg([float(r["retrieval"]["clause_recall"]) for r in retrieval_cases]),
+            "mrr": _avg([float(r["retrieval"]["mrr"]) for r in retrieval_cases]),
         },
         "generation": {
             "verifier_pass_rate": _avg([1.0 if r["verifier_valid"] else 0.0 for r in results]),
             "citation_accuracy": _avg([float(r["generation"]["citation_accuracy"]) for r in results]),
             "ungrounded_claim_rate": _avg([float(r["generation"]["ungrounded_claim_rate"]) for r in results]),
             "authority_compliance": _avg([float(r["generation"]["authority_compliance"]) for r in results]),
+            "insufficiency_handled": _avg([1.0 if r["generation"]["insufficiency_handled"] else 0.0 for r in results]),
+            "structured_completeness": _avg([float(r["generation"]["structured_completeness"]) for r in results]),
             "overall_pass_rate": _avg([1.0 if r["passed"] else 0.0 for r in results]),
         },
         "by_category": by_category,

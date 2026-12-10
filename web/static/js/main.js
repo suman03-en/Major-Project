@@ -140,13 +140,14 @@ function renderSidebarItems() {
             const ok = await renameConversation(item.session_id, nextTitle);
             if (!ok) {
                 showToast('Could not rename conversation.');
-                return;
+                return false;
             }
             if (item.session_id === activeSessionId) {
                 topbarTitle.textContent = nextTitle;
             }
             showToast('Conversation renamed.');
             refreshConversations();
+            return true;
         },
         onDelete: async (item) => {
             const confirmed = await askDeleteConfirmation(item.title);
@@ -183,6 +184,7 @@ async function loadConversation(sessionId, force = false, liveNavigation = null)
         setSessionId(data.session_id);
         topbarTitle.textContent = data.title || 'New Conversation';
         activeMessages = data.messages || [];
+        drawer.reset();
         if (!force) {
             lastNavigation = null;
             chat.renderThread();

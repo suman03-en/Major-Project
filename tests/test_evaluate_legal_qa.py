@@ -93,9 +93,19 @@ class TestEvaluateLegalQA(unittest.TestCase):
         )
         self.assertFalse(insuff_fail["passed"])
 
+        insuff_sneaky_fail = score_eval_case(
+            insuff_case,
+            "उपलब्ध सन्दर्भमा पर्याप्त जानकारी छैन तर २५ प्रतिशत कर तिर्नुपर्नेछ।",
+            [],
+        )
+        self.assertFalse(insuff_sneaky_fail["passed"])
+
         summary = summarize_eval_results([scored, insuff_pass, insuff_fail])
         self.assertIn("retrieval", summary)
         self.assertIn("generation", summary)
+        self.assertIn("structured_completeness", summary["generation"])
+        self.assertIn("insufficiency_handled", summary["generation"])
+        self.assertEqual(summary["retrieval"]["section_recall"], 1.0)
         self.assertIn("by_category", summary)
         self.assertIn("multi_section", summary["by_category"])
         self.assertIn("insufficient_sources", summary["by_category"])
