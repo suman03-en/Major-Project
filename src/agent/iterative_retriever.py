@@ -81,11 +81,12 @@ def _summarize_context(
         sec = h.get("sec", "?")
         sub = f"({h['sub']})" if "sub" in h else ""
         clause = f" खण्ड ({h['clause']})" if "clause" in h else ""
+        sub_cl = f" उपखण्ड ({h['sub_cl']})" if "sub_cl" in h else ""
         act = ch.get("act_source", "")
         tier = ch.get("authority_tier")
         tier_label = f" tier={tier}" if tier is not None else ""
         text = ch.get("text", "").replace("\n", " ")[:_MAX_PROVISION_PREVIEW_CHARS]
-        lines.append(f"{idx}. [{act}{tier_label} दफा {sec}{sub}{clause}] {text}")
+        lines.append(f"{idx}. [{act}{tier_label} दफा {sec}{sub}{clause}{sub_cl}] {text}")
 
     if graph:
         lines.append("")

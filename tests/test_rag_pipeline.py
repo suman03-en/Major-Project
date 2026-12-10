@@ -1002,6 +1002,42 @@ class TestRAGPipelineSeams(unittest.TestCase):
         self.assertIn("Unverified", RAG_SYSTEM_PROMPT)
         self.assertIn("conflict", RAG_SYSTEM_PROMPT.lower())
 
+    def test_format_citations_distinguishes_subclauses_and_rrf_rank_preserves_high_relevance(self):
+        chunks = [
+            {
+                "chunk_id": "subcl-1",
+                "act_source": "company_act_2063",
+                "hierarchy": {"sec": 5, "sub": 1, "clause": "ख", "sub_cl": "१"},
+                "text": "पहिलो उपखण्डको व्यवस्था।",
+                "status": "active",
+            },
+            {
+                "chunk_id": "subcl-2",
+                "act_source": "company_act_2063",
+                "hierarchy": {"sec": 5, "sub": 1, "clause": "ख", "sub_cl": "२"},
+                "text": "दोस्रो उपखण्डको व्यवस्था।",
+                "status": "active",
+            },
+        ]
+        rag = RAGPipeline(
+            embedder=FakeEmbedder(),  # type: ignore[arg-type]
+            vector_store=FakeVectorStore([]),  # type: ignore[arg-type]
+            llm_client=FakeLLMClient(),
+            use_graph=False,
+        )
+        cites = rag.format_citations(chunks)
+        self.assertEqual(len(cites), 2)
+        self.assertIn("उपखण्ड (१)", cites[0]["label"])
+        self.assertIn("उपखण्ड (२)", cites[1]["label"])
+
+        from src.rag.rag_pipeline import _prioritize_by_authority
+
+        rrf_ranked = _prioritize_by_authority([
+            {"chunk_id": "dir-top", "authority_tier": 5, "score": 0.033},
+            {"chunk_id": "act-low", "authority_tier": 2, "score": 0.005},
+        ])
+        self.assertEqual(rrf_ranked[0]["chunk_id"], "dir-top")
+
 
 if __name__ == "__main__":
     unittest.main()

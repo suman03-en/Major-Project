@@ -875,11 +875,12 @@ class RegexFormatter:
             if sec is None:
                 continue
             ch = hierarchy.get("ch")
-            key = (ch, sec)
+            sec_suffix = hierarchy.get("sec_suffix")
+            key = (ch, sec, sec_suffix)
             groups.setdefault(key, []).append(chunk)
 
         summaries = []
-        for (ch, sec), group_chunks in groups.items():
+        for (ch, sec, sec_suffix), group_chunks in groups.items():
             first_h = group_chunks[0]["hierarchy"]
             ch_title = first_h.get("ch_title")
             sec_title = first_h.get("sec_title")
@@ -887,7 +888,7 @@ class RegexFormatter:
             id_parts = [self.slug_prefix]
             if ch is not None:
                 id_parts.append(f"ch{ch}")
-            id_parts.append(f"sec{sec}")
+            id_parts.append(f"sec{sec}{sec_suffix or ''}")
             summary_id = f"{'-'.join(id_parts)}-summary"
 
             summary_hierarchy = {}
@@ -896,10 +897,13 @@ class RegexFormatter:
             if ch_title:
                 summary_hierarchy["ch_title"] = ch_title
             summary_hierarchy["sec"] = sec
+            if sec_suffix:
+                summary_hierarchy["sec_suffix"] = sec_suffix
             if sec_title:
                 summary_hierarchy["sec_title"] = sec_title
 
-            header = f"{sec}. {sec_title}" if sec_title else f"दफा {sec}"
+            sec_label = f"{sec}{sec_suffix or ''}"
+            header = f"{sec_label}. {sec_title}" if sec_title else f"दफा {sec_label}"
             body_parts: list[str] = []
             for c in group_chunks:
                 h = c.get("hierarchy", {})

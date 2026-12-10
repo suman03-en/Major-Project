@@ -273,6 +273,7 @@ class VerificationResult:
     inactive_provisions: list[dict[str, Any]] = field(default_factory=list)
     authority_mismatches: list[str] = field(default_factory=list)
     conditionality_warnings: list[str] = field(default_factory=list)
+    conflicts: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -552,7 +553,6 @@ class VerificationLayer:
             norm_cl = cls._normalize_marker(raw_cl) if raw_cl else ""
             if norm_cl:
                 clauses.add((sec, sub, norm_cl))
-                clauses.add((sec, None, norm_cl))
             raw_subcl = h.get("sub_cl")
             norm_subcl = cls._normalize_marker(raw_subcl) if raw_subcl else ""
             if norm_cl and norm_subcl:
@@ -566,7 +566,6 @@ class VerificationLayer:
                         cl_mark = cls._normalize_marker(match.group(1))
                         if cl_mark:
                             clauses.add((sec, sub, cl_mark))
-                            clauses.add((sec, None, cl_mark))
         return clauses, subclauses
 
     @classmethod
@@ -684,7 +683,7 @@ class VerificationLayer:
         """Collect combined retrieved text, normalized tokens, and numeric facts."""
         parts: list[str] = []
         for provision in provisions:
-            for key in ("text", "act_source", "act_name", "act_title"):
+            for key in ("text", "act_source", "act_name", "act_title", "citation", "amendment_note"):
                 val = provision.get(key)
                 if isinstance(val, str) and val.strip():
                     parts.append(val.strip())
@@ -795,6 +794,65 @@ class VerificationLayer:
         stripped = _ENGLISH_ACT_PATTERN.sub(" ", stripped)
         return cls._extract_numbers(stripped)
 
+    @staticmethod
+    def _extract_markdown_table_rows(answer: str) -> tuple[list[dict[str, str]], str]:
+        """
+        Parse 10-field Markdown table rows and return ``(rows, answer_without_tables)``.
+        Separates structured citation columns from prose columns so table cells verify
+        against schema fields rather than triggering false numeric mismatches.
+        """
+        lines = answer.splitlines()
+        rows: list[dict[str, str]] = []
+        prose_lines: list[str] = []
+        i = 0
+        while i < len(lines):
+            line = lines[i].strip()
+            if (
+                line.startswith("|")
+                and i + 1 < len(lines)
+                and re.match(r"^\|\s*:?-{2,}", lines[i + 1].strip())
+            ):
+                headers = [h.strip() for h in line.strip("|").split("|")]
+                lower_headers = [h.lower() for h in headers]
+                if "legal source" in lower_headers or "section" in lower_headers or "requirement" in lower_headers:
+                    i += 2
+                    while i < len(lines) and lines[i].strip().startswith("|"):
+                        cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+                        row_dict = {
+                            headers[idx]: cells[idx] if idx < len(cells) else ""
+                            for idx in range(len(headers))
+                        }
+                        rows.append(row_dict)
+                        i += 1
+                    continue
+            prose_lines.append(lines[i])
+            i += 1
+        return rows, "\n".join(prose_lines)
+
+    @staticmethod
+    def _table_row_citation_phrase(row: dict[str, str]) -> str:
+        """Build a canonical Nepali citation phrase from a parsed legal table row."""
+        low = {k.lower(): v.strip() for k, v in row.items()}
+        src = low.get("legal source", "")
+        sec = low.get("section", "")
+        sub = low.get("subsection", "")
+        clause = low.get("clause", "")
+        parts: list[str] = []
+        if src and src not in {"-", "—", "N/A", "छैन"}:
+            parts.append(src)
+        if sec and re.search(r"[०-९\d]+", sec):
+            sec_num = re.search(r"[०-९\d]+", sec).group(0)  # type: ignore[union-attr]
+            cite = f"दफा {sec_num}"
+            if sub and re.search(r"[०-९\d]+", sub):
+                sub_num = re.search(r"[०-९\d]+", sub).group(0)  # type: ignore[union-attr]
+                cite += f" उपदफा ({sub_num})"
+            if clause and clause not in {"-", "—", "N/A", "छैन"}:
+                cl_clean = clause.strip("() ")
+                if re.match(r"^[क-हa-zA-Z०-९\d]+$", cl_clean):
+                    cite += f" खण्ड ({cl_clean})"
+            parts.append(cite)
+        return " ".join(parts)
+
     @classmethod
     def _collect_citation_failures(
         cls,
@@ -809,7 +867,12 @@ class VerificationLayer:
             if sec in ctx.sections and (sec, sub) not in ctx.subsections:
                 bad.append(raw)
         for sec, sub, cl, raw in cls._extract_cited_clauses(text):
-            if sec in ctx.sections and (sec, sub, cl) not in ctx.clauses and (sec, None, cl) not in ctx.clauses:
+            if sec not in ctx.sections:
+                continue
+            if sub is not None:
+                if (sec, sub, cl) not in ctx.clauses:
+                    bad.append(raw)
+            elif not any(s == sec and c == cl for s, _, c in ctx.clauses):
                 bad.append(raw)
         for sec, _sub, cl, subcl, raw in cls._extract_cited_subclauses(text):
             if sec in ctx.sections and (sec, cl, subcl) not in ctx.subclauses:
@@ -833,12 +896,25 @@ class VerificationLayer:
     ) -> list[tuple[str, str]]:
         """Return ``(claim_sentence, reason)`` for every unverified legal claim."""
         ungrounded: list[tuple[str, str]] = []
+        table_rows, prose_only = self._extract_markdown_table_rows(answer)
+        candidate_sentences: list[tuple[str, str]] = [
+            (s, s) for s in self._split_claim_sentences(prose_only)
+        ]
+        for row in table_rows:
+            low = {k.lower(): v.strip() for k, v in row.items()}
+            prose_cells = " ".join(
+                v for k in ("requirement", "applicability", "exception", "interpretation")
+                for v in [low.get(k, "")] if v and v not in {"-", "—", "N/A", "None", "छैन"}
+            )
+            if prose_cells:
+                cite_phrase = self._table_row_citation_phrase(row)
+                candidate_sentences.append((prose_cells, f"{cite_phrase} {prose_cells}".strip()))
 
-        for sent in self._split_claim_sentences(answer):
-            if not self._is_legal_claim(sent):
+        for sent, cite_text in candidate_sentences:
+            if not self._is_legal_claim(sent) and not self._extract_cited_sections(cite_text):
                 continue
 
-            bad_cites = self._collect_citation_failures(sent, ctx)
+            bad_cites = self._collect_citation_failures(cite_text, ctx)
             if bad_cites:
                 ungrounded.append((sent, f"ungrounded citation(s): {', '.join(bad_cites)}"))
                 continue
@@ -864,9 +940,9 @@ class VerificationLayer:
             overlap = substantive_tokens & ctx.corpus_tokens
 
             has_grounded_cite = bool(
-                self._extract_cited_sections(sent)
-                or self._extract_cited_subsections(sent)
-                or self._extract_cited_acts(sent)
+                self._extract_cited_sections(cite_text)
+                or self._extract_cited_subsections(cite_text)
+                or self._extract_cited_acts(cite_text)
             )
             min_overlap = 1 if has_grounded_cite else 2
             if len(substantive_tokens) >= 3 and len(overlap) < min_overlap:
@@ -874,40 +950,69 @@ class VerificationLayer:
 
         return ungrounded
 
-    @staticmethod
+    @classmethod
     def _evaluate_authority_mismatch(
+        cls,
         answer: str,
         provisions: list[dict[str, Any]],
     ) -> list[str]:
-        """Flag answers that label subordinate/administrative rules as Statutory obligations."""
+        """Flag answers that label subordinate/regulatory/administrative rules as Statutory."""
         tagged = [
             p for p in provisions
             if p.get("authority_tier") is not None or p.get("requirement_category")
         ]
         if not tagged:
             return []
+
+        statutory_re = re.compile(
+            r"\bStatutory\b|ऐनद्वारा अनिवार्य|कानूनी बाध्यता|statutory obligation|mandated by the Act",
+            re.IGNORECASE,
+        )
+        mismatches: list[str] = []
+
+        # Per-sentence check so mixed Act + Directive answers catch Directive->Statutory mislabeling
+        for sent in cls._split_claim_sentences(answer):
+            if not statutory_re.search(sent):
+                continue
+            for act_phrase in cls._extract_cited_acts(sent):
+                tokens, year = _normalize_act_tokens(act_phrase)
+                matched_tiers = [
+                    p.get("authority_tier")
+                    for p in tagged
+                    if isinstance(p.get("authority_tier"), int)
+                    and any(
+                        _act_matches(tokens, year, _normalize_act_tokens(str(p.get(k) or "")))
+                        for k in ("act_title", "act_source", "act_name")
+                        if p.get(k)
+                    )
+                ]
+                if matched_tiers and min(matched_tiers) >= 3:
+                    mismatches.append(
+                        f"'{act_phrase}' is subordinate Authority Tier {min(matched_tiers)}, not Statutory Act authority"
+                    )
+
+        if mismatches:
+            return mismatches
+
         has_statutory = any(
             (isinstance(p.get("authority_tier"), int) and p["authority_tier"] <= 2)
             or p.get("requirement_category") == "Statutory"
             for p in tagged
         )
-        all_subordinate = all(
-            (isinstance(p.get("authority_tier"), int) and p["authority_tier"] >= 5)
-            or p.get("requirement_category") in ("Administrative", "Practical recommendation")
+        all_non_statutory = all(
+            (isinstance(p.get("authority_tier"), int) and p["authority_tier"] >= 3)
+            or p.get("requirement_category") in ("Regulatory", "Administrative", "Practical recommendation")
             for p in tagged
         )
-        if not has_statutory and all_subordinate and re.search(
-            r"\bStatutory\b|ऐनद्वारा अनिवार्य|कानूनी बाध्यता|statutory obligation|mandated by the Act",
-            answer,
-            re.IGNORECASE,
-        ):
+        if not has_statutory and all_non_statutory and statutory_re.search(answer):
             return [
-                "Retrieved source is subordinate/administrative (Directive/Notice), not Statutory Act authority"
+                "Retrieved source is subordinate/administrative (Regulation/Directive/Notice), not Statutory Act authority"
             ]
         return []
 
-    @staticmethod
+    @classmethod
     def _evaluate_conditionality(
+        cls,
         answer: str,
         provisions: list[dict[str, Any]],
     ) -> list[str]:
@@ -918,13 +1023,42 @@ class VerificationLayer:
             for prov in (p.get("provisos") or [])
             if isinstance(prov, str) and prov.strip()
         ]
+        table_rows, _ = cls._extract_markdown_table_rows(answer)
+        if not provisos and table_rows:
+            provisos = [
+                str(p.get("text", "")).strip()
+                for p in provisions
+                if re.search(r"(?:^|\n|\s)तर\s+", str(p.get("text", "")))
+            ]
         if not provisos:
             return []
+
+        if table_rows:
+            unconditional_rows = [
+                r for r in table_rows
+                if r.get("Conditionality", r.get("conditionality", "")).strip().lower() == "mandatory"
+                and r.get("Exception", r.get("exception", "")).strip().lower() in {"", "none", "n/a", "छैन", "-", "—"}
+            ]
+            if unconditional_rows and not re.search(
+                r"(?:तर|अपवाद|शर्त|बाहेक|प्रतिबन्धात्मक|\bproviso\b|\bconditional\b)",
+                re.sub(r"\|[^\n]+", "", answer),
+                re.IGNORECASE,
+            ):
+                return [
+                    "Table marks Mandatory with no Exception despite retrieved proviso/conditional text"
+                ]
+
         cleaned = re.sub(
-            r"Exception\s*:\s*(?:None|N/?A|छैन)\b|Conditionality\s*:\s*Mandatory\b",
+            r"Exception\s*:\s*(?:None|N/?A|छैन)\b|Conditionality\s*:\s*Mandatory\b|\|\s*(?:Mandatory|None|N/?A|छैन|-)\s*\|",
             " ",
             answer,
             flags=re.IGNORECASE,
+        )
+        cleaned = re.sub(
+            r"^\|\s*Requirement\s*\|[^\n]+",
+            " ",
+            cleaned,
+            flags=re.IGNORECASE | re.MULTILINE,
         )
         has_exception_signal = bool(
             re.search(
@@ -937,6 +1071,49 @@ class VerificationLayer:
             return [
                 "Retrieved provision includes a proviso/exception not reflected in the answer"
             ]
+        return []
+
+    @classmethod
+    def _detect_cross_instrument_conflicts(
+        cls,
+        answer: str,
+        provisions: list[dict[str, Any]],
+    ) -> list[str]:
+        """Detect divergence across Authority Tiers (e.g. conflicting Act vs Directive figures) not noted in *answer*."""
+        by_tier_group: dict[str, set[str]] = {"statutory": set(), "subordinate": set()}
+        for p in provisions:
+            tier = p.get("authority_tier")
+            if not isinstance(tier, int):
+                continue
+            nums = cls._extract_numbers(str(p.get("text") or ""))
+            if not nums:
+                continue
+            if tier <= 2:
+                by_tier_group["statutory"].update(nums)
+            elif tier >= 3:
+                by_tier_group["subordinate"].update(nums)
+
+        stat_nums = by_tier_group["statutory"]
+        sub_nums = by_tier_group["subordinate"]
+        if not stat_nums or not sub_nums or stat_nums == sub_nums:
+            return []
+
+        # Only flag if the answer itself asserts one tier's divergent number without acknowledging the higher/other tier or conflict
+        answer_nums = cls._extract_non_citation_numbers(answer)
+        divergent_sub_only = (sub_nums - stat_nums) & answer_nums
+        divergent_stat_only = (stat_nums - sub_nums) & answer_nums
+        if divergent_sub_only and not divergent_stat_only:
+            has_reconciliation = bool(
+                re.search(
+                    r"(?:conflict|hierarchy|अधीन|विपरीत|बाझिएको|भिन्नता|अनुसार ऐन)",
+                    answer,
+                    re.IGNORECASE,
+                )
+            )
+            if not has_reconciliation:
+                return [
+                    "Subordinate instrument states a different numeric figure than retrieved Statutory Act provision without noting the divergence"
+                ]
         return []
 
     @staticmethod
@@ -988,13 +1165,21 @@ class VerificationLayer:
         grounding_provisions = self.filter_active_provisions(provisions) or provisions
         ctx = self._build_grounding_context(grounding_provisions, procedures)
 
-        cited_sections = [sec for sec, _ in self._extract_cited_sections(answer)]
-        cited_acts = self._extract_cited_acts(answer)
-        ungrounded_citations = self._collect_citation_failures(answer, ctx)
+        # Build citation list combining prose AND Markdown table rows cleanly
+        table_rows, _ = self._extract_markdown_table_rows(answer)
+        all_cite_text = answer
+        if table_rows:
+            row_cites = [self._table_row_citation_phrase(r) for r in table_rows]
+            all_cite_text = answer + "\n" + "\n".join(c for c in row_cites if c)
+
+        cited_sections = [sec for sec, _ in self._extract_cited_sections(all_cite_text)]
+        cited_acts = self._extract_cited_acts(all_cite_text)
+        ungrounded_citations = self._collect_citation_failures(all_cite_text, ctx)
         claim_failures = self._evaluate_claims(answer, ctx)
         ungrounded_claims = [claim for claim, _ in claim_failures]
         authority_mismatches = self._evaluate_authority_mismatch(answer, grounding_provisions)
         conditionality_warnings = self._evaluate_conditionality(answer, grounding_provisions)
+        conflicts = self._detect_cross_instrument_conflicts(answer, grounding_provisions)
 
         warnings: list[str] = []
 
@@ -1022,6 +1207,9 @@ class VerificationLayer:
         for msg in conditionality_warnings:
             warnings.append(f"⚠️ Conditionality Warning: {msg}.")
 
+        for msg in conflicts:
+            warnings.append(f"⚠️ Cross-Instrument Conflict Notice: {msg}.")
+
         for claim, reason in claim_failures:
             warnings.append(
                 f"⚠️ Unsupported Claim [Unverified]: \"{claim}\" ({reason})."
@@ -1039,6 +1227,7 @@ class VerificationLayer:
                 and not ungrounded_claims
                 and not authority_mismatches
                 and not conditionality_warnings
+                and not conflicts
             ),
             cited_sections=cited_sections,
             cited_acts=cited_acts,
@@ -1047,5 +1236,6 @@ class VerificationLayer:
             inactive_provisions=inactive_provisions,
             authority_mismatches=authority_mismatches,
             conditionality_warnings=conditionality_warnings,
+            conflicts=conflicts,
             warnings=warnings,
         )

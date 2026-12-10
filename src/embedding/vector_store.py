@@ -24,6 +24,7 @@ from qdrant_client.models import (
     Filter,
     Fusion,
     FusionQuery,
+    MatchAny,
     MatchValue,
     PointStruct,
     Prefetch,
@@ -272,6 +273,13 @@ class QdrantVectorStore:
                 FieldCondition(
                     key="requirement_category",
                     match=MatchValue(value=requirement_category),
+                )
+            )
+        if authority_tiers:
+            must_conditions.append(
+                FieldCondition(
+                    key="authority_tier",
+                    match=MatchAny(any=list(authority_tiers)),
                 )
             )
         qdrant_filter = Filter(must=must_conditions) if must_conditions else None

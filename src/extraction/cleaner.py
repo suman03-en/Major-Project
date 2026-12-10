@@ -40,8 +40,9 @@ _GENERAL_DEVANAGARI_OCR_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"([ननु])पने(छ|छन|छन्)?"), r"\1पर्ने\2"),
     (re.compile(r"गराउनुपर्न(?=\s)"), "गराउनुपर्ने"),
     (re.compile(r"गनुे"), "गर्ने"),
-    # Missing 'ु' matra in '-नु' infinitives before पर्छ/पर्ने or standalone (सम्झन्, गर्न्, हुन्, अपनाउन्, गरिसक्न्)
-    (re.compile(r"(सम्झ|गर्|हु|सक्|अपनाउ|गरिसक्)न्(?=\s*(?:पर्छ|पर्ने|पर्न|\s|[।,]|$))"), r"\1नु"),
+    # Missing 'ु' matra in '-नु' infinitives before पर्छ/पर्ने/पर्न (preserve valid copula 'हुन्')
+    (re.compile(r"(सम्झ|गर्|सक्|अपनाउ|गरिसक्)न्(?=\s*(?:पर्छ|पर्ने|पर्न)|$)"), r"\1नु"),
+    (re.compile(r"(हु)न्(?=\s+(?:पर्छ|पर्ने|पर्न))"), r"\1नु"),
     # Trailing halanta / missing halanta on '-नेछ' / '-नेछन्'
     (re.compile(r"सक्नेछ्(?=\s|[।,]|$)"), "सक्नेछ"),
     (re.compile(r"सक्नेछन(?=\s|[।,]|$)"), "सक्नेछन्"),
