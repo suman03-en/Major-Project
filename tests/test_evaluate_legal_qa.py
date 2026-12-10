@@ -1,0 +1,105 @@
+import json
+import unittest
+from pathlib import Path
+
+from src.evaluation.evaluate_legal_qa import EVAL_PATH
+
+
+class TestEvaluateLegalQA(unittest.TestCase):
+    def test_eval_dataset_covers_all_seven_categories(self) -> None:
+        cases = json.loads(Path(EVAL_PATH).read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(cases), 10)
+        categories = {c.get("category") for c in cases}
+        expected_categories = {
+            "exact_section",
+            "multi_section",
+            "exceptions_conditional",
+            "amended_provisions",
+            "act_vs_directive",
+            "foreign_special_entities",
+            "insufficient_sources",
+        }
+        self.assertTrue(
+            expected_categories <= categories,
+            f"Missing categories: {expected_categories - categories}",
+        )
+
+    def test_score_eval_case_separates_retrieval_and_generation_and_handles_insufficient(self) -> None:
+        from src.evaluation.evaluate_legal_qa import (
+            score_eval_case,
+            summarize_eval_results,
+        )
+
+        case = {
+            "id": "multi_9_13",
+            "category": "multi_section",
+            "query": "प्राइभेट कम्पनीको अधिकतम शेयरधनी र पब्लिक कम्पनीमा परिणत हुने नियम के छ?",
+            "expected_sections": [9, 13],
+            "expected_subsections": [1],
+            "forbidden_subsections": [4],
+        }
+        chunks = [
+            {
+                "chunk_id": "act-9-1",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "authority_tier": 2,
+                "requirement_category": "Statutory",
+                "hierarchy": {"sec": 9, "sub": 1},
+                "status": "active",
+                "text": "प्राइभेट कम्पनीको शेयरधनीहरुको सङ्ख्या १०१ (एकसय एक) भन्दा बढी हुनु हुँदैन।",
+            },
+            {
+                "chunk_id": "act-13-1",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "authority_tier": 2,
+                "requirement_category": "Statutory",
+                "hierarchy": {"sec": 13, "sub": 1},
+                "status": "active",
+                "text": "प्राइभेट कम्पनी पब्लिक कम्पनीमा परिणत हुनेछ।",
+            },
+        ]
+        answer = (
+            "कम्पनी ऐन, २०६३ को दफा ९(१) अनुसार शेयरधनी सङ्ख्या १०१ भन्दा बढी हुँदैन "
+            "र दफा १३(१) अनुसार पब्लिक कम्पनीमा परिणत हुन सक्छ।"
+        )
+        scored = score_eval_case(case, answer, chunks)
+        self.assertTrue(scored["passed"])
+        self.assertEqual(scored["retrieval"]["section_recall"], 1.0)
+        self.assertEqual(scored["retrieval"]["mrr"], 1.0)
+        self.assertEqual(scored["generation"]["citation_accuracy"], 1.0)
+        self.assertEqual(scored["generation"]["ungrounded_claim_rate"], 0.0)
+        self.assertEqual(scored["generation"]["authority_compliance"], 1.0)
+
+        insuff_case = {
+            "id": "insuff_tax",
+            "category": "insufficient_sources",
+            "query": "आयकर ऐन २०५८ को दर कति हो?",
+            "expected_sections": [],
+            "expected_insufficient": True,
+        }
+        insuff_pass = score_eval_case(
+            insuff_case,
+            "उपलब्ध सन्दर्भमा यस प्रश्नको पर्याप्त जानकारी छैन।",
+            [],
+        )
+        self.assertTrue(insuff_pass["passed"])
+
+        insuff_fail = score_eval_case(
+            insuff_case,
+            "आयकर ऐन, २०५८ को दफा ९९ अनुसार २५ प्रतिशत कर लाग्छ।",
+            [],
+        )
+        self.assertFalse(insuff_fail["passed"])
+
+        summary = summarize_eval_results([scored, insuff_pass, insuff_fail])
+        self.assertIn("retrieval", summary)
+        self.assertIn("generation", summary)
+        self.assertIn("by_category", summary)
+        self.assertIn("multi_section", summary["by_category"])
+        self.assertIn("insufficient_sources", summary["by_category"])
+
+
+if __name__ == "__main__":
+    unittest.main()

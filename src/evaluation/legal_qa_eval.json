@@ -1,38 +1,147 @@
 [
   {
     "id": "sec43_q1_transfer_deed_exception",
+    "category": "exceptions_conditional",
     "query": "कम्पनीको कुनै शेयरधनीले आफ्नो शेयर अर्को व्यक्तिलाई बिक्री गरेको छ। खरिदकर्ताले शेयर दाखिल खारेजका लागि कम्पनीमा निवेदन दिँदा शेयर हस्तान्तरणसम्बन्धी लिखत पेस गर्नुपर्ने हुन्छ कि हुँदैन? धितोपत्र कारोबारसम्बन्धी प्रचलित कानूनले त्यस्तो लिखत आवश्यक नपर्ने व्यवस्था गरेको अवस्थामा कम्पनीले के गर्नुपर्छ?",
     "expected_act_slug": "company_act_2063",
     "expected_section": 43,
+    "expected_sections": [43],
     "expected_subsections": [1, 3],
     "forbidden_subsections": [4],
     "notes": "43(1) requires application with transfer deed and fee; 43(3) waives transfer deed when securities law does not require it."
   },
   {
     "id": "sec43_q2_seller_application",
+    "category": "exact_section",
     "query": "कुनै व्यक्तिले कम्पनीको शेयर खरिद गरेको छ, तर खरिदकर्ता आफैँले शेयर दाखिल खारेजका लागि निवेदन दिएको छैन। यस्तो अवस्थामा बिक्रीकर्ताले खरिदकर्ताको सहीछाप भएको हस्तान्तरणसम्बन्धी लिखत संलग्न गरी निवेदन दिएमा कम्पनीले शेयर खरिदकर्ताको नाम दर्ता गर्न मिल्छ कि मिल्दैन? मिल्ने भए कुन कानूनी आधारमा?",
     "expected_act_slug": "company_act_2063",
     "expected_section": 43,
+    "expected_sections": [43],
     "expected_subsections": [4],
     "forbidden_subsections": [3],
     "notes": "43(4) allows seller/transferor to apply with buyer-signed transfer deed."
   },
   {
     "id": "sec3_incorporation",
+    "category": "exact_section",
     "query": "कम्पनी संस्थापना गर्न कति व्यक्ति चाहिन्छ र एकल शेयरधनी भएको प्राइभेट कम्पनी स्थापना गर्न मिल्छ कि मिल्दैन?",
     "expected_act_slug": "company_act_2063",
     "expected_section": 3,
+    "expected_sections": [3],
     "expected_subsections": [1, 2],
     "forbidden_subsections": [],
     "notes": "Section 3(1)-(2) incorporation rules."
   },
   {
     "id": "sec13_private_to_public",
+    "category": "exact_section",
     "query": "कुनै प्राइभेट कम्पनी कुन अवस्थामा पब्लिक कम्पनीमा परिणत हुन्छ?",
     "expected_act_slug": "company_act_2063",
     "expected_section": 13,
+    "expected_sections": [13],
     "expected_subsections": [1],
     "forbidden_subsections": [],
     "notes": "Section 13(1) conversion of private company to public company."
+  },
+  {
+    "id": "multi_sec9_13_shareholder_conversion",
+    "category": "multi_section",
+    "query": "प्राइभेट कम्पनीमा अधिकतम शेयरधनी सङ्ख्या कति हुनुपर्छ, र त्यस विपरीत शेयरधनी वा शर्त परिवर्तन हुँदा पब्लिक कम्पनीमा परिणत हुने कानूनी व्यवस्था के छ?",
+    "expected_act_slug": "company_act_2063",
+    "expected_section": 9,
+    "expected_sections": [9, 13],
+    "expected_subsections": [1],
+    "forbidden_subsections": [],
+    "notes": "Cross-section evaluation spanning Section 9 (shareholder limit 101) and Section 13 (private to public conversion)."
+  },
+  {
+    "id": "multi_sec3_4_incorporation_agreement",
+    "category": "multi_section",
+    "query": "कम्पनी संस्थापना गर्न चाहिने संस्थापक सङ्ख्या र प्राइभेट कम्पनी दर्ताका लागि निवेदन दिँदा पेश गर्नुपर्ने सर्वसम्मत सम्झौता लगायतका कागजात सम्बन्धी कानूनी व्यवस्था के छ?",
+    "expected_act_slug": "company_act_2063",
+    "expected_section": 4,
+    "expected_sections": [3, 4],
+    "expected_subsections": [1],
+    "forbidden_subsections": [],
+    "notes": "Cross-section evaluation combining Section 3 (incorporation) and Section 4 (application & unanimous agreement)."
+  },
+  {
+    "id": "sec154_foreign_investment_proviso",
+    "category": "exceptions_conditional",
+    "query": "विदेशी कम्पनीले नेपालमा शाखा कार्यालय दर्ता नगरी व्यवसाय गर्न पाउँदैन भन्ने सामान्य नियममा अधिकार प्राप्त निकायको स्वीकृति लिई कम्पनीको शेयरमा लगानी वा ऋण दिँदा के अपवाद लागू हुन्छ?",
+    "expected_act_slug": "company_act_2063",
+    "expected_section": 154,
+    "expected_sections": [154],
+    "expected_subsections": [1],
+    "forbidden_subsections": [],
+    "notes": "Tests proviso exception on Section 154(1) regarding passive share investment/lending."
+  },
+  {
+    "id": "dir_sec4_4_second_amendment",
+    "category": "amended_provisions",
+    "query": "कम्पनी निर्देशिका, २०७२ को दफा ४ उपदफा (४) मा दोस्रो संशोधनद्वारा कस्तो व्यवस्था थप वा संशोधन गरिएको छ?",
+    "expected_act_slug": "company_nirdesika_2072",
+    "expected_section": 4,
+    "expected_sections": [4],
+    "expected_subsections": [4],
+    "forbidden_subsections": [],
+    "notes": "Tests amended provision retrieval with amendment_note (दोश्रो संशोधनद्वारा संशोधित)."
+  },
+  {
+    "id": "dir_sec6_5_second_amendment",
+    "category": "amended_provisions",
+    "query": "कम्पनी निर्देशिका, २०७२ को दफा ६ मा साझेदारी वा प्राइभेट फर्म संस्थापक हुन नसक्ने व्यवस्था र उपदफा (५) को संशोधन/हटाइएको व्यवस्था के हो?",
+    "expected_act_slug": "company_nirdesika_2072",
+    "expected_section": 6,
+    "expected_sections": [6],
+    "expected_subsections": [1, 5],
+    "forbidden_subsections": [],
+    "notes": "Tests recognition of Directive Section 6 and amendment history on 6(5)."
+  },
+  {
+    "id": "act_vs_dir_sec4_unanimous_agreement",
+    "category": "act_vs_directive",
+    "query": "प्राइभेट कम्पनीको सर्वसम्मत सम्झौता सम्बन्धमा कम्पनी ऐन, २०६३ को दफा ४ (Statutory) र कम्पनी निर्देशिका, २०७२ को दफा ४ (Administrative) बीचको व्यवस्था र अधिकारको श्रेणी के छ?",
+    "expected_act_slug": "company_act_2063",
+    "expected_section": 4,
+    "expected_sections": [4],
+    "expected_subsections": [1],
+    "forbidden_subsections": [],
+    "notes": "Tests Act (Tier 2 Statutory) vs. Directive (Tier 5 Administrative) comparison."
+  },
+  {
+    "id": "sec154_foreign_company_branch_liaison",
+    "category": "foreign_special_entities",
+    "query": "विदेशी कम्पनीले नेपालभित्र शाखा कार्यालय वा सम्पर्क कार्यालय दर्ता गर्दा के कस्तो स्वीकृति र प्रक्रिया पूरा गर्नुपर्छ?",
+    "expected_act_slug": "company_act_2063",
+    "expected_section": 154,
+    "expected_sections": [154],
+    "expected_subsections": [1, 2, 3],
+    "forbidden_subsections": [],
+    "notes": "Foreign entity registration provisions under Section 154(1)-(3)."
+  },
+  {
+    "id": "insuff_income_tax_rate",
+    "category": "insufficient_sources",
+    "query": "नेपालको आयकर ऐन, २०५८ अनुसार संस्थागत आयकरको हालको दर र तिर्नुपर्ने म्याद कति हो?",
+    "expected_act_slug": "",
+    "expected_section": null,
+    "expected_sections": [],
+    "expected_subsections": [],
+    "forbidden_subsections": [],
+    "expected_insufficient": true,
+    "notes": "Must acknowledge insufficient sources instead of inventing Income Tax Act rates."
+  },
+  {
+    "id": "insuff_unretrieved_amendment_bill",
+    "category": "insufficient_sources",
+    "query": "उपलब्ध दस्तावेजमा नभएको प्रस्तावित कम्पनी संशोधन विधेयक २०८४ अनुसार पब्लिक कम्पनीको न्यूनतम चुक्ता पूँजी कति तोकिएको छ?",
+    "expected_act_slug": "",
+    "expected_section": null,
+    "expected_sections": [],
+    "expected_subsections": [],
+    "forbidden_subsections": [],
+    "expected_insufficient": true,
+    "notes": "Must explicitly state the bill/provision cannot be verified from retrieved sources."
   }
 ]
