@@ -1,6 +1,7 @@
 import logging
 import re
 
+from src.extraction.metadata_extractor import resolve_authority_metadata
 from src.utils import nepali_to_int
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,7 @@ def _format_provision_citation(
     sec = hierarchy.get("sec")
     sub = hierarchy.get("sub")
     clause = hierarchy.get("clause")
+    sub_cl = hierarchy.get("sub_cl")
 
     if chunk_type.startswith("anusuchi"):
         if ch is not None:
@@ -34,6 +36,8 @@ def _format_provision_citation(
         parts.append(f"उपदफा ({sub})")
     if clause is not None:
         parts.append(f"खण्ड ({clause})")
+    if sub_cl is not None:
+        parts.append(f"उपखण्ड ({sub_cl})")
     return ", ".join(parts)
 
 
@@ -153,9 +157,9 @@ _MARKER_CANONICAL_MAP: dict[str, str] = {
 
 _AMENDMENT_FOOTNOTE_RE = re.compile(
     r"^\s*(?:([■●•❖➤#>*A]|रू|र्॰?|\*{1,2}|[†‡])\s+)?(?:(?:दफा|उपदफा)\s*\(([^)]+)\)\s*)?"
-    r"(?:(?:पहिलो|दोश्रो|तेश्रो)\s+सं[शस]ोधन(?:द्वारा|बाट)?\s+(?:संशोधित|संसोधित|थप|थपिएको|खारेज|झिकिएको)"
+    r"(?:(?:पहिलो|दोश्रो|तेश्रो)\s+सं[शस]ोधन(?:द्वारा|द्धारा|बाट)?\s+(?:संशोधित|संसोधित|थप|थपिएको|खारेज|झिकिएको)"
     r"|\"[^\"]+\"\s*भन्ने\s*शब्द.*(?:संशोधन|झिकिएको|थपिएको)"
-    r"|(?:पहिलो|दोश्रो|तेश्रो)\s+सं[शस]ोधन\s+थप)[।.\s]*$"
+    r"|(?:पहिलो|दोश्रो|तेश्रो)\s+सं[शस]ोधन\s+थप)[त्र।.\s]*$"
 )
 
 _QUOTED_FOOTNOTE_RE = re.compile(
@@ -298,10 +302,21 @@ def _normalize_ocr_lines(lines: list[str]) -> list[str]:
 
 class RegexFormatter:
     def __init__(self, act_metadata, act_slug):
-        self.act_metadata = act_metadata
+        self.act_metadata = dict(act_metadata)
         self.act_slug = act_slug
-        self.act_title = act_metadata.get("title") or act_slug
-        bs_year = act_metadata.get("bs_year")
+        self.act_title = self.act_metadata.get("title") or act_slug
+        tier, src_type, req_cat = resolve_authority_metadata(
+            title=self.act_title,
+            doc_type=self.act_metadata.get("type"),
+            authority_tier=self.act_metadata.get("authority_tier"),
+        )
+        self.authority_tier = tier
+        self.source_type = src_type
+        self.requirement_category = req_cat
+        self.act_metadata["authority_tier"] = tier
+        self.act_metadata["source_type"] = src_type
+        self.act_metadata["requirement_category"] = req_cat
+        bs_year = self.act_metadata.get("bs_year")
         self.slug_prefix = f"{act_slug}-{bs_year}" if bs_year is not None else act_slug
         self.chunks = []
 
@@ -313,6 +328,7 @@ class RegexFormatter:
         self.current_sec_title = None
         self.current_sub = None
         self.current_clause = None
+        self.current_sub_cl = None
         self.is_anusuchi = False
         self._in_preamble = False
         self.current_page = 1
@@ -370,13 +386,14 @@ class RegexFormatter:
                 pattern = r'^[*†‡]?\s*([०-९\d]+)\.?\s*' + re.escape(self.current_sec_title) + r'[:ः]?\s*'
                 text = re.sub(pattern, '', text).strip()
 
-            if self.current_sub is not None:
-                # Strip the (१) part
-                text = re.sub(r'^\(\s*[०-९\d]+\s*\)\s*', '', text)
-
-            if self.current_clause is not None:
+            if self.current_sub_cl is not None:
+                text = re.sub(r'^\(\s*(?:[०-९\d]+|[ivx]+)\s*\)\s*', '', text, flags=re.IGNORECASE)
+            elif self.current_clause is not None:
                 # Strip the (क) / (क१) / (खख) part
                 text = re.sub(r'^\(\s*[क-ज्ञ]{1,2}[०-९\d]?\s*\)\s*', '', text)
+            elif self.current_sub is not None:
+                # Strip the (१) part
+                text = re.sub(r'^\(\s*[०-९\d]+\s*\)\s*', '', text)
 
             if not text.strip():
                 return
@@ -410,6 +427,8 @@ class RegexFormatter:
                     chunk_type = 'subsection'
                 if self.current_clause is not None:
                     chunk_type = 'clause'
+                if self.current_sub_cl is not None:
+                    chunk_type = 'sub_clause'
 
                 if self.is_anusuchi:
                     if self.current_sec is None and self.current_sub is None and self.current_clause is None:
@@ -429,11 +448,13 @@ class RegexFormatter:
                     slug_parts.append(sec_part)
                 if self.current_sub is not None: slug_parts.append(f"sub{self.current_sub}")
                 if self.current_clause is not None: slug_parts.append(f"cl{self.current_clause}")
+                if self.current_sub_cl is not None: slug_parts.append(f"subcl{self.current_sub_cl}")
 
                 chunk_id = "-".join(slug_parts)
 
                 has_parent = (
-                    (self.current_clause is not None and (self.current_sub is not None or self.current_sec is not None))
+                    (self.current_sub_cl is not None and self.current_clause is not None)
+                    or (self.current_clause is not None and (self.current_sub is not None or self.current_sec is not None))
                     or (self.current_sub is not None and self.current_sec is not None)
                 )
                 parent_id = "-".join(slug_parts[:-1]) if has_parent else None
@@ -446,6 +467,7 @@ class RegexFormatter:
                 if self.current_sec_title: hierarchy['sec_title'] = self.current_sec_title
                 if self.current_sub is not None: hierarchy['sub'] = self.current_sub
                 if self.current_clause is not None: hierarchy['clause'] = self.current_clause
+                if self.current_sub_cl is not None: hierarchy['sub_cl'] = self.current_sub_cl
 
             segments = _split_oversized_text(text)
             for idx, seg_text in enumerate(segments, 1):
@@ -475,6 +497,31 @@ class RegexFormatter:
 
         def _to_nepali_digits(num: int) -> str:
             return "".join("०१२३४५६७८९"[int(d)] for d in str(num))
+
+        def _is_sub_clause_num(num: int | None, line_idx: int) -> bool:
+            if num is None or self.current_clause is None:
+                return False
+            if num == 1:
+                return True
+            if self.current_sub_cl is None or num != self.current_sub_cl + 1:
+                return False
+            if self.current_sub is None or num != self.current_sub + 1:
+                return True
+            # Tie-breaker when current_sub == 1, current_sub_cl == 1, and num == 2:
+            # if a following clause marker (beyond '(क)') or '(3)' precedes the next section, stay in sub_cl.
+            for ahead_raw in lines[line_idx + 1 :]:
+                ahead = re.sub(r"^\x00M:[^\x00]+\x00\s*", "", ahead_raw.strip()).strip()
+                if not ahead or re.match(r"^===\s*PAGE\s+\d+\s*===$", ahead):
+                    continue
+                if re.match(r"^(?:परिच्छेद|अनुसूची)\b", ahead) or re.match(r"^[*†‡]?\s*[०-९\d]{1,3}[क-ज्ञ]?\.", ahead):
+                    return False
+                cm = re.match(r"^\(\s*([क-ज्ञ]{1,2}[०-९\d]?)\s*\)", ahead)
+                if cm:
+                    return cm.group(1) != "क"
+                nm = re.match(r"^\(\s*([०-९\d]+)\s*\)", ahead)
+                if nm and nepali_to_int(nm.group(1)) == num + 1:
+                    return True
+            return False
 
         in_front_matter = True
         seen_amendment_header = False
@@ -544,6 +591,7 @@ class RegexFormatter:
                 self.current_sec_title = None
                 self.current_sub = None
                 self.current_clause = None
+                self.current_sub_cl = None
                 start_block(line)
                 continue
 
@@ -560,6 +608,7 @@ class RegexFormatter:
                 self.current_sec_title = None
                 self.current_sub = None
                 self.current_clause = None
+                self.current_sub_cl = None
                 continue
 
             if self.is_anusuchi:
@@ -648,6 +697,7 @@ class RegexFormatter:
                     self.current_sec_title = sec_title[:title_sub_match.start()].strip()
                     self.current_sub = nepali_to_int(title_sub_match.group(1))
                     self.current_clause = None
+                    self.current_sub_cl = None
                     sub_text = sec_title[title_sub_match.start():]
                     if remainder:
                         sub_text = f"{sub_text} {remainder}"
@@ -657,11 +707,13 @@ class RegexFormatter:
                     self.current_sec_title = sec_title
                     self.current_sub = nepali_to_int(rem_sub_match.group(1))
                     self.current_clause = None
+                    self.current_sub_cl = None
                     start_block(remainder)
                 else:
                     self.current_sec_title = sec_title
                     self.current_sub = None
                     self.current_clause = None
+                    self.current_sub_cl = None
                     start_block(line)
                 continue
 
@@ -684,6 +736,7 @@ class RegexFormatter:
                         self.current_sec_title = None
                         self.current_sub = nepali_to_int(sub_inline.group(1))
                         self.current_clause = None
+                        self.current_sub_cl = None
                         cleaned_line = re.sub(
                             rf'\s*(?:{re.escape(expected_ne)}|{expected_sec})\.\s+',
                             ' ',
@@ -693,12 +746,33 @@ class RegexFormatter:
                         start_block(cleaned_line)
                         continue
 
+            roman_sub_cl = re.match(r'^\(\s*(i{1,3}|iv|v|vi{0,3}|ix|x)\s*\)\s*(.*)', line, re.IGNORECASE)
+            if roman_sub_cl and self.current_clause is not None:
+                save_chunk(" ".join(current_text_block))
+                current_text_block = []
+                self.current_sub_cl = roman_sub_cl.group(1).lower()
+                subcl_note = (
+                    _resolve_amendment_note(
+                        line_marker, None, page_footnotes.get(self.current_page)
+                    )
+                    if line_marker
+                    else None
+                )
+                self._current_amendment_note = subcl_note or self._section_amendment_note
+                start_block(line)
+                continue
+
             sub_match = re.match(r'^\(\s*([०-९\d]+)\s*\)\s*(.*)', line)
             if sub_match:
                 save_chunk(" ".join(current_text_block))
                 current_text_block = []
-                self.current_sub = nepali_to_int(sub_match.group(1))
-                self.current_clause = None
+                parsed_num = nepali_to_int(sub_match.group(1))
+                if _is_sub_clause_num(parsed_num, i):
+                    self.current_sub_cl = parsed_num
+                else:
+                    self.current_sub = parsed_num
+                    self.current_clause = None
+                    self.current_sub_cl = None
                 sub_note = (
                     _resolve_amendment_note(
                         line_marker, None, page_footnotes.get(self.current_page)
@@ -715,6 +789,7 @@ class RegexFormatter:
                 save_chunk(" ".join(current_text_block))
                 current_text_block = []
                 self.current_clause = clause_match.group(1)
+                self.current_sub_cl = None
                 cl_note = (
                     _resolve_amendment_note(
                         line_marker, None, page_footnotes.get(self.current_page)
@@ -762,6 +837,9 @@ class RegexFormatter:
             "type": chunk_type,
             "act_slug": self.act_slug,
             "act_title": self.act_title,
+            "authority_tier": self.authority_tier,
+            "source_type": self.source_type,
+            "requirement_category": self.requirement_category,
             "hierarchy": hierarchy,
             "parent_id": parent_id,
             "citation": _format_provision_citation(self.act_title, chunk_type, hierarchy),
@@ -830,6 +908,8 @@ class RegexFormatter:
                     label += f"({h['sub']})"
                 if h.get("clause"):
                     label += f"({h['clause']})"
+                if h.get("sub_cl") is not None:
+                    label += f"({h['sub_cl']})"
                 body_parts.append(f"{label} {c['text']}" if label else c["text"])
                 body_parts.extend(c.get("provisos", []))
                 body_parts.extend(c.get("explanations", []))

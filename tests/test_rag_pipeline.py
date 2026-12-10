@@ -129,6 +129,66 @@ class TestRAGPipelineSeams(unittest.TestCase):
         info = store.get_collection_info()
         self.assertEqual(info["points_count"], 1)
 
+    def test_vector_store_preserves_and_filters_authority_and_subclause_payloads(self) -> None:
+        from src.extraction.formatter import RegexFormatter
+
+        store = QdrantVectorStore(url=":memory:", collection_name="test_auth_col", vector_dim=4)
+        store.ensure_collection()
+
+        act_dataset = RegexFormatter(
+            {"title": "कम्पनी ऐन, २०६३", "bs_year": 2063}, "company_act_2063"
+        ).process_text(
+            "परिच्छेद १\nदर्ता\n१०. अयोग्यताः (१) अयोग्य व्यक्ति:\n"
+            "(क) उमेर नपुगेको,\n"
+            "तर,-\n"
+            "(१) प्राइभेट कम्पनीमा सञ्चालक हुन सक्नेछ।\n"
+        )
+        dir_dataset = RegexFormatter(
+            {"title": "कम्पनी निर्देशिका, २०७२", "bs_year": 2072, "type": "procedure"},
+            "company_nirdesika_2072",
+        ).process_text(
+            "परिच्छेद १\nप्रक्रिया\n१. निवेदनः (१) निवेदन अनलाइन पेश गर्नु पर्नेछ।\n"
+        )
+
+        act_subcl = next(c for c in act_dataset["chunks"] if c["type"] == "sub_clause")
+        dir_sub = next(c for c in dir_dataset["chunks"] if c["type"] == "subsection")
+
+        store.upsert_chunks(
+            chunks=[act_subcl],
+            dense_vecs=np.array([[0.9, 0.1, 0.0, 0.0]], dtype=np.float32),
+            sparse_vecs=[{"1": 0.9}],
+            act_source="company_act_2063",
+        )
+        store.upsert_chunks(
+            chunks=[dir_sub],
+            dense_vecs=np.array([[0.85, 0.15, 0.0, 0.0]], dtype=np.float32),
+            sparse_vecs=[{"1": 0.8}],
+            act_source="company_nirdesika_2072",
+        )
+
+        hits = store.search(
+            query_dense=[0.9, 0.1, 0.0, 0.0],
+            query_sparse={"1": 0.9},
+            search_type="dense",
+            top_k=5,
+            authority_tiers=[2],
+        )
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["authority_tier"], 2)
+        self.assertEqual(hits[0]["requirement_category"], "Statutory")
+        self.assertEqual(hits[0]["hierarchy"]["sub_cl"], 1)
+
+        admin_hits = store.search(
+            query_dense=[0.9, 0.1, 0.0, 0.0],
+            query_sparse={"1": 0.9},
+            search_type="dense",
+            top_k=5,
+            requirement_category="Administrative",
+        )
+        self.assertEqual(len(admin_hits), 1)
+        self.assertEqual(admin_hits[0]["authority_tier"], 5)
+        self.assertEqual(admin_hits[0]["source_type"], "directive")
+
     def test_relevance_gate_skips_llm_when_reranker_score_low(self) -> None:
         fake_chunks = [
             {

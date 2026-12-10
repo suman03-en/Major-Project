@@ -13,7 +13,14 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError, ValidationInfo, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from src.llm.base import BaseLLMClient
 from src.utils import nepali_to_int
@@ -32,6 +39,80 @@ _FIELD_DEFAULTS: dict[str, str] = {
     "type": "act",
     "lang": "ne",
 }
+
+AUTHORITY_TIERS: dict[int, str] = {
+    1: "constitution",
+    2: "act",
+    3: "regulation",
+    4: "rule",
+    5: "directive",
+    6: "notice",
+    7: "secondary",
+}
+
+REQUIREMENT_CATEGORIES: dict[int, str] = {
+    1: "Statutory",
+    2: "Statutory",
+    3: "Regulatory",
+    4: "Regulatory",
+    5: "Administrative",
+    6: "Administrative",
+    7: "Practical recommendation",
+}
+
+_DOC_TYPE_TO_TIER: dict[str, int] = {
+    "constitution": 1,
+    "act": 2,
+    "statute": 2,
+    "code": 2,
+    "regulation": 3,
+    "bylaw": 3,
+    "rule": 4,
+    "directive": 5,
+    "procedure": 5,
+    "order": 5,
+    "policy": 5,
+    "standard": 5,
+    "notice": 6,
+    "notification": 6,
+    "communique": 6,
+    "secondary": 7,
+}
+
+_TITLE_TIER_PATTERN = re.compile(
+    r"(?P<t1>संविधान|\bconstitution\b)"
+    r"|(?P<t3>नियमावली|विनियमावली|\bregulations?\b)"
+    r"|(?P<t4>नियम|\brules?\b)"
+    r"|(?P<t5>निर्देशिका|कार्यविधि|मापदण्ड|\bdirectives?\b|\bprocedures?\b)"
+    r"|(?P<t6>सूचना|अधिसूचना|विज्ञप्ति|\bnotices?\b)"
+    r"|(?P<t2>ऐन|अधिनियम|संहिता|\bacts?\b|\bstatutes?\b|\bcodes?\b)"
+    r"|(?P<t7>मार्गदर्शन|\bsecondary\b)",
+    re.IGNORECASE,
+)
+
+
+def resolve_authority_metadata(
+    title: str | None = None,
+    doc_type: str | None = None,
+    authority_tier: int | None = None,
+) -> tuple[int, str, str]:
+    """Resolve canonical ``(authority_tier, source_type, requirement_category)``."""
+    if isinstance(authority_tier, int) and not isinstance(authority_tier, bool) and authority_tier in AUTHORITY_TIERS:
+        tier = authority_tier
+        return tier, AUTHORITY_TIERS[tier], REQUIREMENT_CATEGORIES[tier]
+
+    clean_title = (title or "").strip()
+    if clean_title and clean_title != "Unknown Act":
+        head_title = re.split(r"\b(?:under|pursuant\s+to)\b", clean_title, maxsplit=1, flags=re.IGNORECASE)[0]
+        matches = list(_TITLE_TIER_PATTERN.finditer(head_title))
+        if matches:
+            last_group = matches[-1].lastgroup or "t2"
+            tier = int(last_group[1:])
+            return tier, AUTHORITY_TIERS[tier], REQUIREMENT_CATEGORIES[tier]
+
+    clean_type = (doc_type or "").strip().lower()
+    tier = _DOC_TYPE_TO_TIER.get(clean_type, 2)
+    return tier, AUTHORITY_TIERS[tier], REQUIREMENT_CATEGORIES[tier]
 
 _METADATA_SYSTEM_PROMPT = """You are a Nepali legal metadata extractor.
 Given ONLY the front-matter pages of a Nepali statutory Act or Regulation, extract the exact metadata into a single JSON object matching this schema:
@@ -71,7 +152,22 @@ class ActMetadata(BaseModel):
     type: str = "act"
     source: str = ""
     lang: str = "ne"
+    authority_tier: int | None = None
+    source_type: str = ""
+    requirement_category: str = ""
     amended_refs: list[AmendedRef] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _populate_authority_metadata(self) -> ActMetadata:
+        tier, src_type, req_cat = resolve_authority_metadata(
+            title=self.title,
+            doc_type=self.type,
+            authority_tier=self.authority_tier,
+        )
+        self.authority_tier = tier
+        self.source_type = src_type
+        self.requirement_category = req_cat
+        return self
 
     @field_validator("bs_year", mode="before")
     @classmethod

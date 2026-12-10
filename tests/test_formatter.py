@@ -254,6 +254,72 @@ class TestRegexFormatter(unittest.TestCase):
         self.assertEqual(sec10k_sub1.get("amendment_note"), "दफा (१०क) पहिलो संशोधनद्वारा थपिएको")
         self.assertEqual(sec95gh_sub1.get("amendment_note"), "दोश्रो संशोधनद्वारा थप")
 
+    def test_provisions_inherit_authority_tier_source_type_and_requirement_category(self):
+        cases = [
+            ({"title": "कम्पनी ऐन, २०६३", "bs_year": 2063}, "company-act", 2, "act", "Statutory"),
+            ({"title": "कम्पनी नियमावली, २०६४", "bs_year": 2064}, "company-reg", 3, "regulation", "Regulatory"),
+            ({"title": "कम्पनी निर्देशिका, २०७२", "bs_year": 2072, "type": "procedure"}, "company-dir", 5, "directive", "Administrative"),
+        ]
+        sample_text = (
+            "प्रस्तावनाः परीक्षण प्रस्तावना ।\n"
+            "परिच्छेद १\n"
+            "प्रारम्भिक\n"
+            "१. संक्षिप्त नामः (१) यो व्यवस्था लागू हुनेछ ।\n"
+        )
+        for meta, slug, exp_tier, exp_source_type, exp_category in cases:
+            with self.subTest(slug=slug):
+                dataset = RegexFormatter(meta, slug).process_text(sample_text)
+                self.assertEqual(dataset["act_metadata"]["authority_tier"], exp_tier)
+                self.assertEqual(dataset["act_metadata"]["source_type"], exp_source_type)
+                self.assertEqual(dataset["act_metadata"]["requirement_category"], exp_category)
+                self.assertGreaterEqual(len(dataset["chunks"]), 3)
+                for chunk in dataset["chunks"]:
+                    self.assertEqual(chunk["authority_tier"], exp_tier)
+                    self.assertEqual(chunk["source_type"], exp_source_type)
+                    self.assertEqual(chunk["requirement_category"], exp_category)
+
+    def test_parses_sub_clauses_under_clauses_without_confusing_subsections(self):
+        sample_text = (
+            "परिच्छेद १\n"
+            "सञ्चालक\n"
+            "१०. अयोग्यताः (१) देहायको व्यक्ति सञ्चालक हुन सक्ने छैनः–\n"
+            "(क) पच्चीस वर्ष उमेर पूरा नभएको,\n"
+            "(ख) समान उद्देश्य भएको अर्को कम्पनीमा संलग्न रहेको,\n"
+            "तर,-\n"
+            "(१) प्राइभेट कम्पनीमा सञ्चालक हुन सक्नेछ।\n"
+            "(२) सहायक कम्पनीमा सञ्चालक हुन सक्नेछ।\n"
+            "(ग) दामासाहीमा परेको व्यक्ति।\n"
+            "(२) उपदफा (१) विपरीत नियुक्त व्यक्ति पदबाट मुक्त हुनेछ।\n"
+        )
+        dataset = RegexFormatter({"title": "कम्पनी ऐन, २०६३", "bs_year": 2063}, "company-act").process_text(sample_text)
+        by_id = {c["id"]: c for c in dataset["chunks"]}
+
+        self.assertIn("company-act-2063-ch1-sec10-sub1-clख-subcl1", by_id)
+        self.assertIn("company-act-2063-ch1-sec10-sub1-clख-subcl2", by_id)
+        subcl1 = by_id["company-act-2063-ch1-sec10-sub1-clख-subcl1"]
+        self.assertEqual(subcl1["type"], "sub_clause")
+        self.assertEqual(subcl1["hierarchy"]["sub"], 1)
+        self.assertEqual(subcl1["hierarchy"]["clause"], "ख")
+        self.assertEqual(subcl1["hierarchy"]["sub_cl"], 1)
+        self.assertEqual(subcl1["parent_id"], "company-act-2063-ch1-sec10-sub1-clख")
+        self.assertIn("उपखण्ड (1)", subcl1["citation"])
+
+        # Subsequent clause (ग) and subsection (२) must keep proper hierarchy
+        self.assertIn("company-act-2063-ch1-sec10-sub1-clग", by_id)
+        self.assertIn("company-act-2063-ch1-sec10-sub2", by_id)
+
+    def test_extracts_ocr_amendment_footnote_with_ddhara_variant(self):
+        sample_text = (
+            "=== PAGE 1 ===\n"
+            "परिच्छेद १\n"
+            "दर्ता\n"
+            "● ३. दर्ता प्रक्रियाः (१) कम्पनी दर्ताको लागि निवेदन दिनु पर्नेछ।\n"
+            "● दोश्रो संशोधनद्धारा संशोधित त्र\n"
+        )
+        dataset = RegexFormatter({"title": "कम्पनी निर्देशिका, २०७२", "bs_year": 2072, "type": "procedure"}, "dir").process_text(sample_text)
+        sub1 = next(c for c in dataset["chunks"] if c["type"] == "subsection")
+        self.assertIn("संशोधित", sub1.get("amendment_note", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

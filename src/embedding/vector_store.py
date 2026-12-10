@@ -189,10 +189,18 @@ class QdrantVectorStore:
                 "stats": chunk.get("stats", {}),
             }
             for optional_key in (
+                "parent_id",
                 "act_slug",
                 "act_title",
                 "citation",
                 "page",
+                "status",
+                "effective_date",
+                "bs_year",
+                "authority_tier",
+                "source_type",
+                "requirement_category",
+                "amendment_note",
                 "provisos",
                 "explanations",
                 "refs",
@@ -224,6 +232,8 @@ class QdrantVectorStore:
         top_k: int = 5,
         act_filter: str | None = None,
         score_threshold: float | None = None,
+        authority_tiers: list[int] | None = None,
+        requirement_category: str | None = None,
     ) -> list[dict[str, Any]]:
         """
         Retrieve the ``top_k`` nearest chunks using Dense, Sparse, or Hybrid search.
@@ -249,16 +259,22 @@ class QdrantVectorStore:
             Each dict has ``score``, ``chunk_id``, ``act_source``,
             ``type``, ``hierarchy``, ``text``, and ``stats``.
         """
-        qdrant_filter = None
+        must_conditions: list[FieldCondition] = []
         if act_filter:
-            qdrant_filter = Filter(
-                must=[
-                    FieldCondition(
-                        key="act_source",
-                        match=MatchValue(value=act_filter),
-                    )
-                ]
+            must_conditions.append(
+                FieldCondition(
+                    key="act_source",
+                    match=MatchValue(value=act_filter),
+                )
             )
+        if requirement_category:
+            must_conditions.append(
+                FieldCondition(
+                    key="requirement_category",
+                    match=MatchValue(value=requirement_category),
+                )
+            )
+        qdrant_filter = Filter(must=must_conditions) if must_conditions else None
 
         sparse_indices = [int(k) for k in query_sparse]
         sparse_values = list(query_sparse.values())
@@ -314,18 +330,37 @@ class QdrantVectorStore:
         results: list[dict[str, Any]] = []
         for hit in hits:
             payload = hit.payload or {}
-            results.append(
-                {
-                    "score": hit.score,
-                    "chunk_id": payload.get("chunk_id", ""),
-                    "act_source": payload.get("act_source", ""),
-                    "type": payload.get("type", ""),
-                    "hierarchy": payload.get("hierarchy", {}),
-                    "text": payload.get("text", ""),
-                    "stats": payload.get("stats", {}),
-                    "status": payload.get("status"),
-                }
-            )
+            tier = payload.get("authority_tier")
+            if authority_tiers is not None and tier not in authority_tiers:
+                continue
+            item: dict[str, Any] = {
+                "score": hit.score,
+                "chunk_id": payload.get("chunk_id", ""),
+                "act_source": payload.get("act_source", ""),
+                "type": payload.get("type", ""),
+                "hierarchy": payload.get("hierarchy", {}),
+                "text": payload.get("text", ""),
+                "stats": payload.get("stats", {}),
+                "status": payload.get("status"),
+            }
+            for optional_key in (
+                "parent_id",
+                "act_slug",
+                "act_title",
+                "citation",
+                "page",
+                "effective_date",
+                "bs_year",
+                "authority_tier",
+                "source_type",
+                "requirement_category",
+                "amendment_note",
+                "provisos",
+                "explanations",
+            ):
+                if optional_key in payload and payload[optional_key] is not None:
+                    item[optional_key] = payload[optional_key]
+            results.append(item)
 
         return results
 

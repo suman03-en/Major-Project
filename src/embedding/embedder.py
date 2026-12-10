@@ -176,6 +176,8 @@ class LegalChunkEmbedder:
             sections.append(f"उपदफा: ({hierarchy['sub']})")
         if "clause" in hierarchy:
             sections.append(f"खण्ड: ({hierarchy['clause']})")
+        if "sub_cl" in hierarchy:
+            sections.append(f"उपखण्ड: ({hierarchy['sub_cl']})")
 
         # ── Main body text ──────────────────────────────────────────
         sections.append(chunk["text"])
@@ -249,12 +251,20 @@ class LegalChunkEmbedder:
                 "stats": chunk.get("stats", {}),
             }
 
-            # Carry optional fields when present.
+            # Carry optional hierarchy/authority/temporal fields when present.
             for optional_key in (
+                "parent_id",
                 "act_slug",
                 "act_title",
                 "citation",
                 "page",
+                "status",
+                "effective_date",
+                "bs_year",
+                "authority_tier",
+                "source_type",
+                "requirement_category",
+                "amendment_note",
                 "provisos",
                 "explanations",
                 "refs",

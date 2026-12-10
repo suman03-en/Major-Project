@@ -14,6 +14,7 @@ from src.extraction.formatter import RegexFormatter
 from src.extraction.metadata_extractor import (
     ActMetadata,
     extract_metadata_with_llm,
+    resolve_authority_metadata,
     select_front_matter,
 )
 from src.extraction.validator import (
@@ -92,10 +93,12 @@ def extract_metadata_from_text(front_matter_text):
     if metadata["title"] == "Unknown Act":
         # Common document types found on title pages of Nepali legal PDFs
         doc_type_keywords = [
+            "संविधान",
             "ऐन",
             "निर्देशिका",
             "नियमावली",
             "विनियमावली",
+            "नियम",
             "कार्यविधि",
             "आदेश",
             "नीति",
@@ -110,10 +113,12 @@ def extract_metadata_from_text(front_matter_text):
         ]
         # Map keywords to document type values
         doc_type_map = {
+            "संविधान": "constitution",
             "ऐन": "act",
             "निर्देशिका": "directive",
             "नियमावली": "regulation",
             "विनियमावली": "bylaw",
+            "नियम": "rule",
             "कार्यविधि": "procedure",
             "आदेश": "order",
             "नीति": "policy",
@@ -229,6 +234,14 @@ def extract_metadata_from_text(front_matter_text):
                 current_entry_lines.append(line)
 
     flush_entry(current_entry_lines)
+
+    tier, src_type, req_cat = resolve_authority_metadata(
+        title=metadata["title"],
+        doc_type=metadata["type"],
+    )
+    metadata["authority_tier"] = tier
+    metadata["source_type"] = src_type
+    metadata["requirement_category"] = req_cat
 
     return metadata
 
