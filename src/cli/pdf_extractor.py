@@ -1,13 +1,21 @@
 import argparse
 import glob
 import json
+import logging
 import os
 import re
+
+from pydantic import ValidationError
 
 from src.config import get_settings
 from src.extraction.cleaner import TextCleaner
 from src.extraction.extractor import PdfExtractor
 from src.extraction.formatter import RegexFormatter
+from src.extraction.metadata_extractor import (
+    ActMetadata,
+    extract_metadata_with_llm,
+    select_front_matter,
+)
 from src.extraction.validator import (
     format_validation_summary,
     repair_flagged_text_windows,
@@ -231,16 +239,64 @@ def slugify(filename):
     return re.sub(r"[^a-zA-Z0-9]+", "_", base).strip("_").lower()
 
 
+def _load_or_extract_metadata(
+    cleaned_pages: list[tuple[int, str]],
+    *,
+    use_llm_metadata: bool = True,
+    metadata_pages: int = 3,
+    meta_cache_path: str | None = None,
+    refresh_metadata: bool = False,
+    llm_client=None,
+) -> tuple[dict, str]:
+    """Load cached Act metadata or extract it from front-matter pages."""
+    front_matter = select_front_matter(cleaned_pages, max_pages=metadata_pages)
+    if not use_llm_metadata:
+        validated = ActMetadata.model_validate(extract_metadata_from_text(front_matter))
+        return validated.model_dump(), "heuristic"
+
+    if meta_cache_path and not refresh_metadata and os.path.exists(meta_cache_path):
+        try:
+            with open(meta_cache_path, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            return ActMetadata.model_validate(cached).model_dump(), "cache"
+        except (OSError, json.JSONDecodeError, ValidationError) as exc:
+            logging.getLogger(__name__).warning(
+                "Ignoring invalid metadata cache %s (%s).", meta_cache_path, exc
+            )
+
+    metadata, used_llm = extract_metadata_with_llm(
+        front_matter,
+        llm_client=llm_client,
+        fallback_fn=extract_metadata_from_text,
+    )
+    if used_llm and meta_cache_path:
+        os.makedirs(os.path.dirname(os.path.abspath(meta_cache_path)), exist_ok=True)
+        with open(meta_cache_path, "w", encoding="utf-8") as f:
+            json.dump(metadata, f, ensure_ascii=False, indent=2)
+    return metadata, ("llm" if used_llm else "heuristic-fallback")
+
+
 def _process_pages_to_dataset(
     cleaned_pages: list[tuple[int, str]],
     act_slug: str,
     llm_repair: bool = False,
+    use_llm_metadata: bool = True,
+    metadata_pages: int = 3,
+    meta_cache_path: str | None = None,
+    refresh_metadata: bool = False,
+    llm_client=None,
 ) -> tuple[dict, dict]:
     """Extract metadata, format Provisions, validate, and optionally run LLM boundary repair."""
-    front_matter = "\n".join(text for _, text in cleaned_pages[:2])
-    metadata = extract_metadata_from_text(front_matter)
+    metadata, meta_source = _load_or_extract_metadata(
+        cleaned_pages,
+        use_llm_metadata=use_llm_metadata,
+        metadata_pages=metadata_pages,
+        meta_cache_path=meta_cache_path,
+        refresh_metadata=refresh_metadata,
+        llm_client=llm_client,
+    )
     print(
-        f"Extracted Metadata successfully. Title={metadata['title']!r}, "
+        f"Extracted Metadata ({meta_source}). Title={metadata['title']!r}, "
         f"Year={metadata['bs_year']}, Amendments={len(metadata['amended_refs'])}."
     )
 
@@ -279,6 +335,22 @@ def main(argv=None):
         "--llm-repair",
         action="store_true",
         help="Run opt-in LLM boundary repair on flagged missing-section windows.",
+    )
+    parser.add_argument(
+        "--metadata-pages",
+        type=int,
+        default=3,
+        help="Max number of front-matter pages sent for metadata extraction (default: 3).",
+    )
+    parser.add_argument(
+        "--no-llm-metadata",
+        action="store_true",
+        help="Skip LLM metadata extraction and use offline regex heuristics only.",
+    )
+    parser.add_argument(
+        "--refresh-metadata",
+        action="store_true",
+        help="Ignore cached *.meta.json and re-extract Act metadata from front-matter pages.",
     )
     args = parser.parse_args(argv)
 
@@ -328,9 +400,16 @@ def main(argv=None):
 
         cleaned_pages = [(page_num, cleaner.clean(raw)) for page_num, raw in raw_pages]
 
+        meta_cache_path = os.path.join(texts_dir, f"{act_slug}.meta.json")
         print("  Formatting text into JSON structure...")
         dataset, report = _process_pages_to_dataset(
-            cleaned_pages, act_slug, llm_repair=args.llm_repair
+            cleaned_pages,
+            act_slug,
+            llm_repair=args.llm_repair,
+            use_llm_metadata=not args.no_llm_metadata,
+            metadata_pages=args.metadata_pages,
+            meta_cache_path=meta_cache_path,
+            refresh_metadata=(args.refresh_metadata or not from_text),
         )
 
         output_filename = f"{act_slug}_dataset.json"
