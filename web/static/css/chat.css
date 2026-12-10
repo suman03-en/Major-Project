@@ -113,22 +113,61 @@
     color: var(--text-secondary);
 }
 
+.table-wrapper {
+    overflow: auto;
+    max-inline-size: 100%;
+    max-block-size: min(460px, 75vh);
+    margin: 0.75rem 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    container-type: inline-size;
+}
+
 .answer-markdown table {
     width: 100%;
-    border-collapse: collapse;
-    margin: 0.75rem 0;
-    font-size: 0.88rem;
+    border-collapse: separate;
+    border-spacing: 0;
+    margin: 0;
+    font-size: 0.85rem;
 }
 
 .answer-markdown th, .answer-markdown td {
-    border: 1px solid var(--border);
-    padding: 0.45rem 0.65rem;
+    border-bottom: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    padding: 0.5rem 0.65rem;
     text-align: left;
+    vertical-align: top;
+}
+
+.answer-markdown th:last-child, .answer-markdown td:last-child {
+    border-right: none;
+}
+
+.answer-markdown tr:last-child td {
+    border-bottom: none;
 }
 
 .answer-markdown th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
     background: var(--bg-surface);
     font-weight: 600;
+    white-space: nowrap;
+}
+
+.answer-markdown tbody tr:nth-child(even) {
+    background: color-mix(in srgb, var(--bg-surface) 45%, transparent);
+}
+
+@container (width < 520px) {
+    .answer-markdown table {
+        font-size: 0.8rem;
+    }
+
+    .answer-markdown th, .answer-markdown td {
+        padding: 0.4rem 0.5rem;
+    }
 }
 
 .answer-markdown code {

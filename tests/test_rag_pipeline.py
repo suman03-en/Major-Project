@@ -978,6 +978,30 @@ class TestRAGPipelineSeams(unittest.TestCase):
         self.assertIn("दर्ता", expanded)
         self.assertIn("दफा ५", expanded)
 
+    def test_rag_system_prompt_enforces_ten_field_structure_and_hierarchy(self):
+        from src.rag.rag_pipeline import RAG_SYSTEM_PROMPT
+
+        for field in (
+            "Requirement",
+            "Legal source",
+            "Section",
+            "Subsection",
+            "Clause",
+            "Applicability",
+            "Conditionality",
+            "Exception",
+            "Source verification",
+            "Interpretation",
+        ):
+            self.assertIn(field, RAG_SYSTEM_PROMPT, f"Missing 10-field entry: {field}")
+
+        for cat in ("Statutory", "Regulatory", "Administrative", "Practical recommendation"):
+            self.assertIn(cat, RAG_SYSTEM_PROMPT, f"Missing category: {cat}")
+
+        self.assertIn("Partially verified", RAG_SYSTEM_PROMPT)
+        self.assertIn("Unverified", RAG_SYSTEM_PROMPT)
+        self.assertIn("conflict", RAG_SYSTEM_PROMPT.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
