@@ -1,0 +1,179 @@
+"""
+LLM Front-Matter Metadata Extractor
+===================================
+Extracts structured Act metadata from the first few pages of cleaned text
+using an LLM, with Pydantic validation and regex-heuristic fallback.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from collections.abc import Callable
+from typing import Any
+
+from pydantic import BaseModel, Field, ValidationError, ValidationInfo, field_validator
+
+from src.llm.base import BaseLLMClient
+from src.utils import nepali_to_int
+
+logger = logging.getLogger(__name__)
+
+_SECTION_ONE_RE = re.compile(
+    r"^\s*(?:दफा\s*[१1](?![०-९\d])|[१1]\s*\.\s*संक्षिप्त\s*नाम)",
+    re.MULTILINE,
+)
+_CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+
+_FIELD_DEFAULTS: dict[str, str] = {
+    "title": "Unknown Act",
+    "status": "active",
+    "type": "act",
+    "lang": "ne",
+}
+
+_METADATA_SYSTEM_PROMPT = """You are a Nepali legal metadata extractor.
+Given ONLY the front-matter pages of a Nepali statutory Act or Regulation, extract the exact metadata into a single JSON object matching this schema:
+{
+  "title": string (official Nepali title, e.g. "कम्पनी ऐन, २०६३", or "Unknown Act" if absent),
+  "number": string (Act/Regulation number if stated, e.g. "१८", else ""),
+  "bs_year": integer or null (4-digit Bikram Sambat year, e.g. 2063),
+  "date_published": string or null (publication/authentication date as written, e.g. "२०६३।०७।२४"),
+  "date_commenced": string or null (commencement date if stated, else null),
+  "effective_date": string or null (effective date if stated, else null),
+  "status": string ("active" unless explicitly repealed/inactive),
+  "type": string ("act", "regulation", "order", "constitution", or "procedure"),
+  "source": string (publisher/gazette source if stated, e.g. "नेपाल राजपत्र", else ""),
+  "lang": string ("ne" for Nepali, "en" for English),
+  "amended_refs": array of {"ref": string, "date": string or null}
+}
+Return ONLY valid JSON with no markdown or extra commentary. Do not invent values not present in the text."""
+
+
+class AmendedRef(BaseModel):
+    """A single amending Act reference listed in the front matter."""
+
+    ref: str
+    date: str | None = None
+
+
+class ActMetadata(BaseModel):
+    """Validated metadata schema for an extracted Act or Regulation."""
+
+    title: str = "Unknown Act"
+    number: str = ""
+    bs_year: int | None = None
+    date_published: str | None = None
+    date_commenced: str | None = None
+    effective_date: str | None = None
+    status: str = "active"
+    type: str = "act"
+    source: str = ""
+    lang: str = "ne"
+    amended_refs: list[AmendedRef] = Field(default_factory=list)
+
+    @field_validator("bs_year", mode="before")
+    @classmethod
+    def _coerce_bs_year(cls, value: Any) -> int | None:
+        if value is None or value == "" or isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value if 1000 <= value <= 9999 else None
+        if isinstance(value, str):
+            digits = re.search(r"([०-९\d]{4})", value.strip())
+            if digits:
+                return nepali_to_int(digits.group(1))
+        return None
+
+    @field_validator("title", "status", "type", "lang", mode="before")
+    @classmethod
+    def _default_non_empty_str(cls, value: Any, info: ValidationInfo) -> str:
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        return _FIELD_DEFAULTS[info.field_name]
+
+    @field_validator("number", "source", mode="before")
+    @classmethod
+    def _coerce_optional_str(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        return str(value).strip()
+
+
+def select_front_matter(
+    cleaned_pages: list[tuple[int, str]],
+    max_pages: int = 3,
+) -> str:
+    """Return front-matter text from up to *max_pages* pages, stopping before Section 1."""
+    if max_pages <= 0 or not cleaned_pages:
+        return ""
+
+    selected: list[str] = []
+    for _, text in cleaned_pages[:max_pages]:
+        match = _SECTION_ONE_RE.search(text)
+        if match:
+            prefix = text[: match.start()].strip()
+            if prefix:
+                selected.append(prefix)
+            break
+        stripped = text.strip()
+        if stripped:
+            selected.append(stripped)
+
+    return "\n\n".join(selected)
+
+
+def _strip_json_fences(raw: str) -> str:
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        cleaned = _CODE_FENCE_RE.sub("", cleaned).strip()
+    return cleaned
+
+
+def _run_fallback(
+    front_matter_text: str,
+    fallback_fn: Callable[[str], dict[str, Any]] | None,
+) -> dict[str, Any]:
+    raw = fallback_fn(front_matter_text) if fallback_fn else {}
+    return ActMetadata.model_validate(raw).model_dump()
+
+
+def extract_metadata_with_llm(
+    front_matter_text: str,
+    llm_client: BaseLLMClient | None = None,
+    fallback_fn: Callable[[str], dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any], bool]:
+    """Extract and validate ``ActMetadata`` from *front_matter_text* via LLM.
+
+    Returns ``(metadata_dict, used_llm)``. If the LLM client is unconfigured or
+    returns an error/invalid JSON, falls back to *fallback_fn* (if provided) or
+    an empty ``ActMetadata`` dict with ``used_llm=False``.
+    """
+    if not front_matter_text.strip():
+        return _run_fallback(front_matter_text, fallback_fn), False
+
+    client = llm_client
+    if client is None:
+        try:
+            from src.llm import create_llm_client
+
+            client = create_llm_client()
+        except (ValueError, TypeError, ImportError, RuntimeError) as exc:
+            logger.warning("LLM client unavailable for metadata extraction (%s); using fallback.", exc)
+            return _run_fallback(front_matter_text, fallback_fn), False
+
+    try:
+        raw = client.generate(
+            _METADATA_SYSTEM_PROMPT,
+            front_matter_text,
+            temperature=0.0,
+        )
+        if not raw or raw.lstrip().startswith("[Error:"):
+            raise ValueError(raw or "Empty LLM response")
+        parsed = json.loads(_strip_json_fences(raw))
+        validated = ActMetadata.model_validate(parsed)
+        return validated.model_dump(), True
+    except (ValueError, json.JSONDecodeError, ValidationError, OSError, RuntimeError) as exc:
+        logger.warning("LLM metadata extraction failed (%s); falling back to heuristic.", exc)
+        return _run_fallback(front_matter_text, fallback_fn), False
