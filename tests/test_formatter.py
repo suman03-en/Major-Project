@@ -199,6 +199,61 @@ class TestRegexFormatter(unittest.TestCase):
         self.assertEqual(sec9["hierarchy"]["sec"], 9)
         self.assertIn("प्रबन्धपत्रमा उद्देश्य उल्लेख हुनेछ", sec9["text"])
 
+    def test_normalizes_marginal_amendment_symbols_and_ocr_prefixes(self):
+        text = (
+            "परिच्छेद २\n"
+            "कम्पनीको संस्थापना\n"
+            "■ ८क. अनुमति वा इजाजत पेश गर्नु पर्ने:\n"
+            "(१) कम्पनीले इजाजत पेश गर्नुपर्नेछ ।\n"
+            "● ११. शेयरधनीको सङ्ख्याः\n"
+            "(१) प्राइभेट कम्पनीको शेयरधनी सङ्ख्या १०१ भन्दा बढी हुनु हुँदैन ।\n"
+            "१० (२) थप व्यवस्था लागू हुनेछ ।\n"
+            "१० ९५घ. विदेशी शेयरधनी:\n"
+            "(१) मृत्यु पछि हक हस्तान्तरण हुनेछ ।"
+        )
+        formatter = RegexFormatter(self.act_metadata, self.act_slug)
+        result = formatter.process_text(text)
+        chunks = result["chunks"]
+        secs = {(c["hierarchy"]["sec"], c["hierarchy"].get("sec_suffix", "")) for c in chunks if c["hierarchy"].get("sec")}
+        self.assertIn((8, "क"), secs)
+        self.assertIn((11, ""), secs)
+        self.assertIn((95, "घ"), secs)
+        subs_11 = [c["hierarchy"]["sub"] for c in chunks if c["hierarchy"].get("sec") == 11 and c["type"] == "subsection"]
+        self.assertEqual(subs_11, [1, 2])
+
+    def test_extracts_and_attaches_amendment_footnote_notes(self):
+        text = (
+            "=== PAGE 3 ===\n"
+            "परिच्छेद २\n"
+            "कम्पनीको संस्थापना\n"
+            "४. सर्वसम्मत सम्झौताः\n"
+            "(१) मूल व्यवस्था लागू हुनेछ ।\n"
+            "● (२) संशोधित व्यवस्था लागू हुनेछ ।\n"
+            "● दोश्रो संशोधनद्वारा संशोधित\n"
+            "=== PAGE 6 ===\n"
+            "■ १०क. जारी पुँजी विवरणः\n"
+            "(१) विवरण पेश गर्नु पर्नेछ ।\n"
+            "दफा (१०क) पहिलो संशोधनद्वारा थपिएको ।\n"
+            "=== PAGE 44 ===\n"
+            "१० ९५घ. विदेशी शेयरधनी:\n"
+            "(१) मृत्यु पछि हक हस्तान्तरण हुनेछ ।\n"
+            "दोश्रो संशोधनद्वारा थप\n"
+        )
+        formatter = RegexFormatter(self.act_metadata, self.act_slug)
+        result = formatter.process_text(text)
+        chunks = [c for c in result["chunks"] if c["type"] != "section_summary"]
+
+        sec4_sub1 = next(c for c in chunks if c["hierarchy"].get("sec") == 4 and c["hierarchy"].get("sub") == 1)
+        sec4_sub2 = next(c for c in chunks if c["hierarchy"].get("sec") == 4 and c["hierarchy"].get("sub") == 2)
+        sec10k_sub1 = next(c for c in chunks if c["hierarchy"].get("sec") == 10 and c["hierarchy"].get("sec_suffix") == "क")
+        sec95gh_sub1 = next(c for c in chunks if c["hierarchy"].get("sec") == 95 and c["hierarchy"].get("sec_suffix") == "घ")
+
+        self.assertNotIn("amendment_note", sec4_sub1)
+        self.assertEqual(sec4_sub2.get("amendment_note"), "दोश्रो संशोधनद्वारा संशोधित")
+        self.assertNotIn("दोश्रो संशोधनद्वारा संशोधित", sec4_sub2["text"])
+        self.assertEqual(sec10k_sub1.get("amendment_note"), "दफा (१०क) पहिलो संशोधनद्वारा थपिएको")
+        self.assertEqual(sec95gh_sub1.get("amendment_note"), "दोश्रो संशोधनद्वारा थप")
+
 
 if __name__ == "__main__":
     unittest.main()

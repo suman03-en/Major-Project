@@ -410,6 +410,54 @@ class TestRateLimitBackoffAndFailover(unittest.TestCase):
         self.assertEqual(override._api_key, "groq-key")
         self.assertIn("api.groq.com/openai/v1", override.endpoint)
 
+    def test_generate_retries_timeout_and_succeeds(self) -> None:
+        sleeps: list[float] = []
+        fake_resp = MagicMock()
+        fake_resp.__enter__.return_value = fake_resp
+        fake_resp.read.return_value = json.dumps(
+            {"choices": [{"message": {"content": "ok-after-timeout"}}]}
+        ).encode("utf-8")
+
+        client = StandardLLMClient(
+            base_url="https://api.example.com/v1",
+            api_key="sk-test",
+            model="gemma-4-31b-it",
+            max_retries=2,
+            retry_base_seconds=1.5,
+            jitter_fn=lambda: 0.0,
+            sleep_fn=sleeps.append,
+        )
+        with patch(
+            "urllib.request.urlopen",
+            side_effect=[TimeoutError("The read operation timed out"), fake_resp],
+        ):
+            out = client.generate("sys", "user")
+
+        self.assertEqual(out, "ok-after-timeout")
+        self.assertEqual(sleeps, [1.5])
+
+    def test_create_ner_llm_client_prefers_dedicated_ner_model_without_fallback(self) -> None:
+        from src.llm.llm_client import create_ner_llm_client
+
+        cfg = SimpleNamespace(
+            LLM_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai",
+            LLM_API_KEY="gem-key",
+            LLM_MODEL="gemini-3.5-flash",
+            LLM_NER_MODEL="gemma-4-31b-it",
+            LLM_FALLBACKS=json.dumps([{"model": "gemini-3.1-flash-lite"}]),
+            LLM_MAX_RETRIES=4,
+            LLM_RETRY_BASE_SECONDS=2.0,
+            LLM_RETRY_MAX_WAIT_SECONDS=30.0,
+        )
+        with patch("src.llm.llm_client.get_settings", return_value=cfg):
+            client = create_ner_llm_client()
+
+        self.assertIsInstance(client, StandardLLMClient)
+        assert isinstance(client, StandardLLMClient)
+        self.assertEqual(client.model, "gemma-4-31b-it")
+        self.assertEqual(client.timeout, 120)
+        self.assertEqual(client.max_retries, 4)
+
 
 if __name__ == "__main__":
     unittest.main()

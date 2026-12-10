@@ -198,6 +198,46 @@ class TestVerificationLayerCitations(unittest.TestCase):
             verifier._is_act_grounded("Foreign Investment and Technology Act, 2075", grounded_multi)
         )
 
+    def test_shorthand_multi_section_and_cross_act_section_citations(self) -> None:
+        verifier = VerificationLayer()
+        chunks = [
+            {
+                "chunk_id": "c-3",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "hierarchy": {"sec": 3},
+                "status": "active",
+                "text": "कम्पनीको संस्थापना।",
+            },
+            {
+                "chunk_id": "ind-10",
+                "act_source": "industrial_enterprises_act_2076",
+                "act_title": "औद्योगिक व्यवसाय ऐन, २०७६",
+                "hierarchy": {"sec": 10},
+                "status": "active",
+                "text": "उद्योग दर्ता प्रमाणपत्र।",
+            },
+        ]
+
+        # Multi-section list (including Oxford comma) + shorthand Sec. must catch ungrounded 5, 99 and 210
+        multi = verifier.verify(
+            "Sec. 3, Sections 10, 5, and 99, र दफा ३ र २१० अनुसार दर्ता हुन्छ।",
+            chunks=chunks,
+        )
+        self.assertFalse(multi.is_valid)
+        self.assertEqual(multi.cited_sections, [3, 10, 5, 99, 210])
+        self.assertTrue(any("5" in c for c in multi.ungrounded_citations))
+        self.assertTrue(any("99" in c for c in multi.ungrounded_citations))
+        self.assertTrue(any("२१०" in c for c in multi.ungrounded_citations))
+
+        # Citing Section 10 specifically under Company Act 2063 (when Sec 10 is only in Industrial Act) must fail
+        cross_act = verifier.verify(
+            "कम्पनी ऐन, २०६३ को दफा १० अनुसार दर्ता हुन्छ।",
+            chunks=chunks,
+        )
+        self.assertFalse(cross_act.is_valid)
+        self.assertTrue(cross_act.ungrounded_citations)
+
 
 class TestVerificationPipelineIntegration(unittest.TestCase):
     def test_rag_pipeline_verifies_with_zero_extra_llm_calls(self) -> None:
@@ -379,6 +419,60 @@ class TestVerificationPipelineIntegration(unittest.TestCase):
         self.assertTrue(scored["passed"])
         self.assertEqual(scored["cited_subs"], [4])
 
+    def test_subsection_validation_without_sub_chunks_and_extended_patterns(self) -> None:
+        verifier = VerificationLayer()
+
+        # 1. Section summary chunk (no sub in hierarchy, no (3) definition in text)
+        # Citing subsection 43(3) must STILL be flagged (not silently bypassed!)
+        summary_only = [
+            {
+                "chunk_id": "sec43-summary",
+                "act_source": "company_act_2063",
+                "type": "section_summary",
+                "hierarchy": {"sec": 43},
+                "status": "active",
+                "text": "दफा ४३ शेयर हस्तान्तरण सम्बन्धी सारांश।",
+            }
+        ]
+        res_summary = verifier.verify(
+            "subsection (3) of Section 43 र Sec. 43(3) अनुसार निवेदन दिनु पर्नेछ।",
+            chunks=summary_only,
+        )
+        self.assertFalse(res_summary.is_valid)
+        self.assertTrue(res_summary.ungrounded_citations)
+
+        # 2. Section-level chunk containing (१) and (२) text + multi-subsection list "दफा ४३ को उपदफा (१) र (३)"
+        full_sec = [
+            {
+                "chunk_id": "sec43-full",
+                "act_source": "company_act_2063",
+                "type": "section",
+                "hierarchy": {"sec": 43},
+                "status": "active",
+                "text": "(१) शेयर हस्तान्तरण गर्न सकिनेछ।\n(२) निवेदन साथ लिखत संलग्न गर्नुपर्नेछ।",
+            }
+        ]
+        res_valid = verifier.verify(
+            "Sec. 43(1) र subsection (2) of Section 43 अनुसार निवेदन दिन सकिनेछ।",
+            chunks=full_sec,
+        )
+        self.assertTrue(res_valid.is_valid)
+        self.assertEqual(res_valid.ungrounded_citations, [])
+
+        res_multi_sub = verifier.verify(
+            "दफा ४३ को उपदफा (१) र (३) र subsections (1) and (3) of Section 43 अनुसार निवेदन दिनुपर्नेछ।",
+            chunks=full_sec,
+        )
+        self.assertFalse(res_multi_sub.is_valid)
+        self.assertTrue(any("3" in c or "३" in c for c in res_multi_sub.ungrounded_citations))
+
+        res_unparen = verifier.verify(
+            "Section 43, subsection 3 र दफा ४३ को उपदफा ३ अनुसार निवेदन दिनुपर्नेछ।",
+            chunks=full_sec,
+        )
+        self.assertFalse(res_unparen.is_valid)
+        self.assertTrue(any("3" in c or "३" in c for c in res_unparen.ungrounded_citations))
+
     def test_opt_in_claim_audit_flags_mismatch(self) -> None:
         chunks = [
             {
@@ -442,6 +536,110 @@ class TestVerificationPipelineIntegration(unittest.TestCase):
         self.assertEqual(len(helper_llm.calls), 1)
         self.assertIn("Claim Verification Notice", res["answer"])
         self.assertFalse(res["verification"].is_valid)
+
+
+class TestVerificationLayerRetrievalGrounding(unittest.TestCase):
+    def test_legal_claims_without_supporting_retrieved_text_are_flagged(self) -> None:
+        verifier = VerificationLayer()
+
+        # 1. No retrieved context at all -> substantive legal claim must fail grounding
+        res_empty = verifier.verify(
+            "निजी कम्पनी दर्ता गर्न रु. १०,००० दस्तुर बुझाउनु पर्नेछ।",
+            chunks=[],
+            graph=[],
+        )
+        self.assertFalse(res_empty.is_valid)
+        self.assertEqual(len(res_empty.ungrounded_claims), 1)
+        self.assertIn("रु. १०,०००", res_empty.ungrounded_claims[0])
+
+        # 2. Retrieved context has different duration/fee than claimed -> flagged
+        chunks = [
+            {
+                "chunk_id": "c-5",
+                "act_source": "company_act_2063",
+                "hierarchy": {"sec": 5},
+                "status": "active",
+                "text": "निवेदन प्राप्त भएको १५ दिनभित्र कम्पनी रजिष्ट्रारको कार्यालयले दर्ता प्रमाणपत्र दिनेछ।",
+            }
+        ]
+        res_mismatch = verifier.verify(
+            "निवेदन प्राप्त भएको ३५ दिनभित्र कार्यालयले दर्ता प्रमाणपत्र दिनेछ।",
+            chunks=chunks,
+        )
+        self.assertFalse(res_mismatch.is_valid)
+        self.assertEqual(len(res_mismatch.ungrounded_claims), 1)
+
+        # 3. Retrieved context supports the claim -> valid
+        res_ok = verifier.verify(
+            "निवेदन प्राप्त भएको १५ दिनभित्र कार्यालयले दर्ता प्रमाणपत्र दिनेछ।",
+            chunks=chunks,
+        )
+        self.assertTrue(res_ok.is_valid)
+        self.assertEqual(res_ok.ungrounded_claims, [])
+
+    def test_mixed_supported_and_unsupported_claims_are_marked_explicitly(self) -> None:
+        provisions = [
+            {
+                "chunk_id": "c-3",
+                "act_source": "company_act_2063",
+                "hierarchy": {"sec": 3, "sub": 1},
+                "status": "active",
+                "text": "कुनै व्यक्तिले एक्लै वा अन्य व्यक्तिसँग मिली कम्पनी संस्थापना गर्न सक्नेछ।",
+            }
+        ]
+        answer = (
+            "दफा ३(१) अनुसार कम्पनी संस्थापना गर्न सकिनेछ। "
+            "कम्पनी दर्ता गर्दा Rs. 50,000 जरिवाना बुझाउनु पर्नेछ।"
+        )
+        res = VerificationLayer().verify(answer, chunks=provisions)
+        self.assertFalse(res.is_valid)
+        self.assertEqual(len(res.ungrounded_claims), 1)
+        self.assertIn("Rs. 50,000", res.ungrounded_claims[0])
+        self.assertIn("[Unverified]", res.answer)
+        self.assertNotIn("संस्थापना गर्न सकिनेछ", res.ungrounded_claims[0])
+
+        # Valid citation attached to fabricated ungrounded rule must also be flagged
+        fabricated = VerificationLayer().verify(
+            "दफा ३(१) अनुसार विदेशी नागरिकले सरकारी जग्गा निःशुल्क प्राप्त गर्नेछन्।",
+            chunks=provisions,
+        )
+        self.assertFalse(fabricated.is_valid)
+        self.assertEqual(len(fabricated.ungrounded_claims), 1)
+
+        # Procedure graph step grounds fee/duration claim without vector chunks
+        graph_ok = VerificationLayer().verify(
+            "कम्पनी दर्ता गर्न रु. ५,००० दस्तुर लाग्नेछ।",
+            chunks=[],
+            graph=[
+                {
+                    "process_name": "कम्पनी दर्ता",
+                    "steps": [{"action": "दर्ता शुल्क बुझाउने", "fees": ["रु. ५,०००"]}],
+                }
+            ],
+        )
+        self.assertTrue(graph_ok.is_valid)
+        self.assertEqual(graph_ok.ungrounded_claims, [])
+
+        # End-to-end via LegalAgent (0 extra LLM calls)
+        llm = _FakeLLMClient([
+            '{"sufficient": true, "missing": "", "next_actions": []}',
+            answer,
+        ])
+        rag = RAGPipeline(
+            embedder=_FakeEmbedder(),
+            vector_store=_FakeVectorStore(provisions),
+            llm_client=llm,
+            use_graph=False,
+        )
+        agent = LegalAgent(
+            rag_pipeline=rag,
+            graph_store=None,
+            llm_client=llm,
+            translate_backoff_sec=0.0,
+        )
+        resp = agent.respond("कम्पनी संस्थापना?")
+        self.assertIn("[Unverified]", resp.answer)
+        self.assertIn("50,000", resp.answer)
 
 
 if __name__ == "__main__":

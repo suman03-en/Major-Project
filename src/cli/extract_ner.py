@@ -2,17 +2,17 @@
 CLI command for the NER extraction pipeline.
 
 Usage:
-    python -m src.cli.extract_ner --input <dataset_json> [--provider auto|ollama|mistral] [--output <output_json>] [--filter-only] [--batch-size N] [--use-windowing]
+    python -m src.cli.extract_ner --input <dataset_json> [--provider auto|ollama|llm] [--output <output_json>] [--filter-only] [--batch-size N] [--use-windowing]
 
 Examples:
-    # Run full NER pipeline (auto-selects local Ollama if available, else Mistral API)
+    # Run full NER pipeline (auto-selects local Ollama if available, else configured API LLM)
     python -m src.cli.extract_ner --input extracted_jsons/industrail_business_act_2063_dataset.json
 
     # Force using local Ollama (e.g. Qwen 2.5 / Llama 3.2)
     python -m src.cli.extract_ner --input extracted_jsons/industrail_business_act_2063_dataset.json --provider ollama --ollama-model qwen2.5
 
-    # Force using Mistral AI API
-    python -m src.cli.extract_ner --input extracted_jsons/industrail_business_act_2063_dataset.json --provider mistral
+    # Force using configured OpenAI-compatible API LLM (.env)
+    python -m src.cli.extract_ner --input extracted_jsons/industrail_business_act_2063_dataset.json --provider llm
 
     # Only show filter stats (no API/LLM calls)
     python -m src.cli.extract_ner --input extracted_jsons/industrail_business_act_2063_dataset.json --filter-only
@@ -96,7 +96,8 @@ def run_pipeline(
     provider: str = "auto",
     ollama_host: str | None = None,
     ollama_model: str | None = None,
-    mistral_model: str = "mistral-large-2512",
+    llm_model: str | None = None,
+    delay_between_calls: float | None = None,
 ) -> None:
     """Run the full NER extraction pipeline (filter → extract → save)."""
     act_meta = data.get('act_metadata', {})
@@ -125,15 +126,15 @@ def run_pipeline(
     else:
         print("\n[2/3] Skipping context windowing (use --use-windowing to enable)")
 
-    # Step 3: NER extraction via chosen Provider (Ollama / Mistral)
+    # Step 3: NER extraction via chosen Provider (Ollama / configured API LLM)
     extractor = NERExtractor(
         provider=provider,
         ollama_host=ollama_host,
         ollama_model=ollama_model,
-        mistral_model=mistral_model,
+        llm_model=llm_model,
     )
     active_prov = extractor.active_provider.upper()
-    model_name = extractor.ollama_model if extractor.active_provider == "ollama" else extractor.mistral_model
+    model_name = extractor.ollama_model if extractor.active_provider == "ollama" else extractor.llm_model
 
     print(f"\n[3/3] Extracting entities via {active_prov} [{model_name}] ({len(processing_chunks)} calls)...")
     start_time = time.time()
@@ -147,6 +148,7 @@ def run_pipeline(
 
     entities = extractor.extract_batch(
         processing_chunks,
+        delay_between_calls=delay_between_calls,
         progress_callback=progress,
     )
     elapsed = time.time() - start_time
@@ -208,9 +210,9 @@ def main():
     )
     parser.add_argument(
         "--provider", "-p",
-        choices=["auto", "ollama", "mistral"],
+        choices=["auto", "ollama", "llm"],
         default="auto",
-        help="LLM provider choice. 'auto' uses local Ollama if running, else Mistral API. Default: auto",
+        help="LLM provider choice. 'auto' uses local Ollama if running, else configured API LLM. Default: auto",
     )
     parser.add_argument(
         "--ollama-model",
@@ -223,9 +225,15 @@ def main():
         help="Ollama API host URL. Default: http://localhost:11434",
     )
     parser.add_argument(
-        "--mistral-model",
-        default="mistral-large-2512",
-        help="Mistral API model name. Default: mistral-large-2512",
+        "--llm-model",
+        default=None,
+        help="API LLM model name (default: LLM_NER_MODEL or LLM_MODEL from .env).",
+    )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=None,
+        help="Seconds to wait between LLM calls (default: 0.0 for ollama, 1.0 for llm).",
     )
     parser.add_argument(
         "--filter-only",
@@ -277,7 +285,8 @@ def main():
         provider=args.provider,
         ollama_host=args.ollama_host,
         ollama_model=args.ollama_model,
-        mistral_model=args.mistral_model,
+        llm_model=args.llm_model,
+        delay_between_calls=args.delay,
     )
 
 

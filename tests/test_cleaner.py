@@ -43,6 +43,23 @@ class TestTextCleaner(unittest.TestCase):
         self.assertIn("कम्पनी ऐन", cleaned)
         self.assertIn("दफा १", cleaned)
 
+    def test_nirdesika_ocr_confusion_pairs_and_amendment_footnotes(self):
+        raw = (
+            "कम्पनी रजिष्टारको कार्यालयमा परामशे खर्च र दतो शुल्क बुझाई क्नै परिवर्नन गरी "
+            "पेश गर्न्पर्नेछ ।\n"
+            "● दोश्रो संशोधनद्धारा संशोधित\n"
+            "र्दाश्रो संशोधनद्धारा थप"
+        )
+        cleaned = self.cleaner.clean(raw)
+        self.assertIn("रजिष्ट्रारको", cleaned)
+        self.assertIn("परामर्श", cleaned)
+        self.assertIn("दर्ता शुल्क", cleaned)
+        self.assertIn("कुनै", cleaned)
+        self.assertIn("परिवर्तन", cleaned)
+        self.assertIn("गर्नुपर्नेछ", cleaned)
+        self.assertIn("दोश्रो संशोधनद्वारा संशोधित", cleaned)
+        self.assertIn("दोश्रो संशोधनद्वारा थप", cleaned)
+
 
 if __name__ == "__main__":
     unittest.main()

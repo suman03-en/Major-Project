@@ -2,7 +2,7 @@
 Base LLM Client Protocol
 ========================
 Defines the seam for LLM providers so the RAG pipeline can swap between
-Mistral AI, local Ollama, or test fakes without changing caller code.
+any OpenAI-compatible API LLM, local Ollama, or test fakes without changing caller code.
 """
 
 from collections.abc import Iterator

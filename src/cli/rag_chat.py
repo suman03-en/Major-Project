@@ -3,7 +3,7 @@ RAG Chat CLI
 =============
 Interactive CLI for the full Retrieval-Augmented Generation pipeline.
 Retrieves context from Qdrant (chunks) and Neo4j (procedural steps),
-then generates grounded answers via Mistral LLM with token streaming.
+then generates grounded answers via the configured LLM with token streaming.
 
 Usage:
     python -m src.cli.rag_chat                         # Interactive REPL
@@ -291,7 +291,7 @@ def main() -> None:
         "--model",
         type=str,
         default=None,
-        help="Mistral model name (default: from .env or mistral-large-2512).",
+        help="LLM model name (default: LLM_MODEL from .env).",
     )
     parser.add_argument(
         "--rerank",

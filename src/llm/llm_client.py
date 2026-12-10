@@ -168,7 +168,7 @@ class StandardLLMClient:
         model: str | None = None,
         max_retries: int | None = None,
         temperature: float = 0.3,
-        timeout: int = 30,
+        timeout: int | None = None,
         retry_base_seconds: float | None = None,
         retry_max_wait_seconds: float | None = None,
         sleep_fn: Callable[[float], None] | None = None,
@@ -203,7 +203,11 @@ class StandardLLMClient:
         )
         self._sleep = sleep_fn
         self._jitter = jitter_fn or (lambda: random.uniform(0.0, 1.0))
-        self.timeout = timeout
+        self.timeout = (
+            timeout
+            if timeout is not None
+            else int(getattr(settings, "LLM_TIMEOUT_SECONDS", 90))
+        )
         self._api_key = resolved_key.strip() if resolved_key else "local"
         logger.info(
             "StandardLLMClient initialised  ▸ endpoint=%s  ▸ model=%s",
@@ -314,8 +318,22 @@ class StandardLLMClient:
                 err_msg = self._handle_http_error(e, attempt, is_stream=False)
                 if err_msg is not None:
                     return err_msg
+            except (TimeoutError, urllib.error.URLError) as e:
+                if attempt < self.max_retries:
+                    wait_time = self._compute_wait_seconds(attempt)
+                    logger.warning(
+                        "LLM network/timeout error (%s, attempt %d/%d): %s. Retrying in %.2fs...",
+                        self.model,
+                        attempt,
+                        self.max_retries,
+                        e,
+                        wait_time,
+                    )
+                    (self._sleep or time.sleep)(wait_time)
+                    continue
+                logger.error("LLM request failed (%s): %s", self.model, e)
+                return f"[Error: LLM generation failed — {e}]"
             except (
-                urllib.error.URLError,
                 json.JSONDecodeError,
                 KeyError,
                 OSError,
@@ -556,6 +574,7 @@ def create_llm_client(
     base_url: str | None = None,
     api_key: str | None = None,
     model: str | None = None,
+    timeout: int | None = None,
 ) -> BaseLLMClient:
     """
     Build a standard OpenAI-compatible client (with optional failover chain).
@@ -581,6 +600,7 @@ def create_llm_client(
         api_key=resolved_api_key,
         model=resolved_model,
         max_retries=per_client_retries,
+        timeout=timeout,
     )
 
     if not has_fallbacks:
@@ -596,6 +616,7 @@ def create_llm_client(
                 api_key=fb_key,
                 model=str(fb["model"]).strip(),
                 max_retries=1,
+                timeout=timeout,
             )
         )
 
@@ -631,3 +652,28 @@ def create_helper_llm_client() -> BaseLLMClient | None:
         api_key=settings.LLM_API_KEY,
         model=helper_model,
     )
+
+
+def create_ner_llm_client(
+    model: str | None = None,
+    timeout: int = 120,
+) -> BaseLLMClient:
+    """
+    Build the LLM client for batch NER extraction.
+
+    When ``model`` or ``LLM_NER_MODEL`` is configured (e.g. ``gemma-4-31b-it``),
+    returns a dedicated :class:`StandardLLMClient` with full ``LLM_MAX_RETRIES``
+    and a longer read timeout so NER stays on the high-RPM/RPD model instead of
+    failing over to lower-RPD chat fallbacks. Otherwise falls back to
+    :func:`create_llm_client`.
+    """
+    settings = get_settings()
+    ner_model = (model or str(getattr(settings, "LLM_NER_MODEL", "")).strip()).strip()
+    if ner_model:
+        return StandardLLMClient(
+            base_url=settings.LLM_BASE_URL,
+            api_key=settings.LLM_API_KEY,
+            model=ner_model,
+            timeout=timeout,
+        )
+    return create_llm_client(timeout=timeout)

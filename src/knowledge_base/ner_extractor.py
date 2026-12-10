@@ -1,12 +1,12 @@
 """
-Enhanced NER Extractor supporting both Local Ollama (e.g. Qwen 2.5) and Mistral AI API.
+Enhanced NER Extractor supporting both Local Ollama (e.g. Qwen 2.5) and any OpenAI-compatible API LLM.
 
 Extracts structured business registration entities from Nepali legal
 text chunks using structured JSON output mode.
 
 Features:
-- Dual provider support: Local Ollama (Qwen 2.5 / Llama 3.2) & Mistral AI API
-- Auto-provider selection: Uses local Ollama if running, falls back to Mistral API
+- Dual provider support: Local Ollama (Qwen 2.5 / Llama 3.2) & standard OpenAI-compatible API LLM
+- Auto-provider selection: Uses local Ollama if running, falls back to configured API LLM
 - Pydantic schema-enforced structured output
 - Exponential backoff retry on API rate limits and transient errors
 - Batch processing with zero-delay option for local execution
@@ -20,7 +20,6 @@ import time
 import urllib.error
 import urllib.request
 
-from mistralai.client import Mistral
 from pydantic import ValidationError
 
 from src.config import get_settings
@@ -32,6 +31,7 @@ from src.knowledge_base.schemas import (
     ProcessStep,
     RawStepOutput,
 )
+from src.llm import create_ner_llm_client
 
 logger = logging.getLogger(__name__)
 
@@ -309,7 +309,7 @@ def build_clause_ref(chunk: dict) -> str:
 class NERExtractor:
     """
     Extracts structured business registration entities from Nepali legal
-    text chunks using Local Ollama (Qwen 2.5 / Llama 3.2) or Mistral AI API.
+    text chunks using Local Ollama (Qwen 2.5 / Llama 3.2) or a configured API LLM.
     """
 
     def __init__(
@@ -317,13 +317,12 @@ class NERExtractor:
         provider: str = "auto",
         ollama_host: str | None = None,
         ollama_model: str | None = None,
-        mistral_model: str = "mistral-large-2512",
+        llm_model: str | None = None,
         max_retries: int = 5,
     ):
         settings = get_settings()
         self.ollama_host = ollama_host or settings.OLLAMA_HOST or "http://localhost:11434"
         requested_ollama_model = ollama_model or settings.OLLAMA_MODEL or "qwen2.5:3b"
-        self.mistral_model = mistral_model
         self.max_retries = max_retries
 
         # Resolve installed Ollama models for auto tag matching
@@ -350,9 +349,9 @@ class NERExtractor:
                     "Using Local LLM for NER extraction (No rate limits!)."
                 )
             else:
-                self.active_provider = "mistral"
+                self.active_provider = "llm"
                 logger.info(
-                    f"Ollama not detected at {self.ollama_host}. Falling back to Mistral API ({self.mistral_model})."
+                    f"Ollama not detected at {self.ollama_host}. Falling back to configured API LLM."
                 )
         elif provider == "ollama":
             self.active_provider = "ollama"
@@ -360,17 +359,22 @@ class NERExtractor:
                 logger.warning(
                     f"Provider explicitly set to 'ollama' but {self.ollama_host} is not responding."
                 )
-        elif provider == "mistral":
-            self.active_provider = "mistral"
+        elif provider == "llm":
+            self.active_provider = "llm"
         else:
-            raise ValueError(f"Unknown provider '{provider}'. Must be 'auto', 'ollama', or 'mistral'.")
+            raise ValueError(f"Unknown provider '{provider}'. Must be 'auto', 'ollama', or 'llm'.")
 
-        # Initialize Mistral client if needed
-        self.mistral_client = None
-        if self.active_provider == "mistral":
-            if not settings.MISTRAL_API_KEY:
-                raise ValueError("MISTRAL_API_KEY is required when using Mistral provider.")
-            self.mistral_client = Mistral(api_key=settings.MISTRAL_API_KEY)
+        # Initialize OpenAI-compatible API LLM client if needed
+        self.llm_client = None
+        resolved_ner_model = (
+            llm_model
+            or str(getattr(settings, "LLM_NER_MODEL", "")).strip()
+            or settings.LLM_MODEL
+        )
+        self.llm_model = resolved_ner_model
+        if self.active_provider == "llm":
+            self.llm_client = create_ner_llm_client(model=llm_model, timeout=120)
+            self.llm_model = getattr(self.llm_client, "model", self.llm_model)
 
     def _call_ollama(self, text: str) -> str | None:
         """Call Local Ollama API (e.g. Qwen 2.5) with JSON format enforcement."""
@@ -414,35 +418,17 @@ class NERExtractor:
                     logger.error(f"Ollama call failed after {attempt} attempts: {e}")
                     return None
 
-    def _call_mistral(self, text: str) -> str | None:
-        """Call Mistral API with exponential backoff retry."""
-        for attempt in range(1, self.max_retries + 1):
-            try:
-                response = self.mistral_client.chat.complete(
-                    model=self.mistral_model,
-                    messages=[
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": text},
-                    ],
-                    response_format={"type": "json_object"},
-                )
-                content = response.choices[0].message.content
-                return content
-
-            except Exception as e:  # noqa: BLE001
-                error_str = str(e)
-                is_retriable = any(code in error_str for code in ["429", "500", "502", "503"])
-
-                if is_retriable and attempt < self.max_retries:
-                    wait_time = 3 ** attempt
-                    logger.warning(
-                        f"Mistral API error (attempt {attempt}/{self.max_retries}): {e}. "
-                        f"Retrying in {wait_time}s..."
-                    )
-                    time.sleep(wait_time)
-                else:
-                    logger.error(f"Mistral API failed after {attempt} attempts: {e}")
-                    return None
+    def _call_llm(self, text: str) -> str | None:
+        """Call the configured OpenAI-compatible LLM client."""
+        try:
+            result = self.llm_client.generate(SYSTEM_PROMPT, text, temperature=0.0)
+        except Exception as e:  # noqa: BLE001
+            logger.error(f"LLM API call failed: {e}")
+            return None
+        if not result or result.lstrip().startswith("[Error:"):
+            logger.error(f"LLM API returned error: {result}")
+            return None
+        return result
 
     def _parse_response(self, content: str | None) -> ClauseNEROutput | None:
         """
@@ -454,6 +440,8 @@ class NERExtractor:
             return None
 
         content = content.strip()
+        # Strip model reasoning blocks (e.g. Gemma/Qwen thinking output) before parsing JSON
+        content = re.sub(r"<thought>[\s\S]*?</thought>", "", content, flags=re.IGNORECASE).strip()
         content = content.removeprefix("```json")
         content = content.removeprefix("```")
         content = content.removesuffix("```")
@@ -463,17 +451,30 @@ class NERExtractor:
         content = re.sub(r',\s*([}\]])', r'\1', content)
 
         try:
-            data = json.loads(content)
+            try:
+                data = json.loads(content)
+            except json.JSONDecodeError:
+                match = re.search(r"\{[\s\S]*\}", content)
+                if not match:
+                    raise
+                data = json.loads(match.group(0))
+
+            if isinstance(data, list):
+                data = {"process_name": None, "steps": data}
 
             # Ensure steps is a list
             if not isinstance(data.get("steps"), list):
                 data["steps"] = []
 
-            # Normalize each step's office field: dict → string
+            # Normalize each step's office and documents_required fields
             for step in data.get("steps", []):
-                if isinstance(step, dict) and isinstance(step.get("office"), dict):
+                if not isinstance(step, dict):
+                    continue
+                if isinstance(step.get("office"), dict):
                     office_dict = step["office"]
                     step["office"] = office_dict.get("name") or office_dict.get("office") or None
+                if isinstance(step.get("documents_required"), str):
+                    step["documents_required"] = [step["documents_required"]]
 
             return ClauseNEROutput(**data)
         except (json.JSONDecodeError, ValidationError) as e:
@@ -698,7 +699,7 @@ class NERExtractor:
         if self.active_provider == "ollama":
             raw_response = self._call_ollama(text)
         else:
-            raw_response = self._call_mistral(text)
+            raw_response = self._call_llm(text)
 
         ner_output = self._parse_response(raw_response)
 
@@ -740,10 +741,10 @@ class NERExtractor:
     ) -> list[ExtractedEntity]:
         """
         Extract NER entities from a batch of chunks.
-        Automatically uses 0s delay for Ollama and 2s delay for Mistral API.
+        Automatically uses 0s delay for Ollama and 1s delay for API LLM.
         """
         if delay_between_calls is None:
-            delay_between_calls = 0.0 if self.active_provider == "ollama" else 2.0
+            delay_between_calls = 0.0 if self.active_provider == "ollama" else 1.0
 
         entities = []
         total = len(chunks)
