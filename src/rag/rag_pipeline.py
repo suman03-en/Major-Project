@@ -90,10 +90,79 @@ def _infer_response_language(query: str, response_language: str | None) -> str:
 
 
 _DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+_ASCII_TO_DEVANAGARI = str.maketrans("0123456789", "०१२३४५६७८९")
 _QUERY_SECTION_RE = re.compile(
     r"(?:दफा|धारा|section|sec\.?)\s*([०-९\d]+)",
     re.IGNORECASE,
 )
+
+_EN_TO_NE_LEGAL_TERMS: tuple[tuple[str, str], ...] = (
+    ("private company", "प्राइभेट कम्पनी"),
+    ("public company", "पब्लिक कम्पनी"),
+    ("foreign company", "विदेशी कम्पनी"),
+    ("company registration", "कम्पनी दर्ता"),
+    ("incorporation", "संस्थापना दर्ता"),
+    ("registration", "दर्ता"),
+    ("memorandum", "प्रबन्धपत्र"),
+    ("articles of association", "नियमावली"),
+    ("shareholder", "शेयरधनी"),
+    ("director", "सञ्चालक"),
+    ("annual general meeting", "वार्षिक साधारण सभा"),
+    ("dividend", "लाभांश"),
+    ("penalty", "जरिवाना सजाय"),
+    ("fine", "जरिवाना"),
+    ("liquidation", "खारेजी दामासाही"),
+    ("branch office", "शाखा कार्यालय"),
+    ("liaison office", "सम्पर्क कार्यालय"),
+    ("auditor", "लेखापरीक्षक"),
+    ("audit", "लेखापरीक्षण"),
+    ("minimum capital", "न्यूनतम पूँजी"),
+    ("capital", "पूँजी"),
+    ("fee", "दस्तुर शुल्क"),
+    ("amendment", "संशोधन"),
+    ("exception", "अपवाद प्रतिबन्धात्मक वाक्यांश"),
+    ("proviso", "प्रतिबन्धात्मक वाक्यांश"),
+)
+
+
+def _expand_legal_query(query: str) -> str:
+    """Expand bilingual legal queries with Nepali statutory terms and section numbers."""
+    if not query or not query.strip():
+        return query
+    lowered = query.lower()
+    expansions: list[str] = []
+    seen: set[str] = set()
+
+    for sec_num in _extract_section_numbers(query):
+        ne_sec = f"दफा {str(sec_num).translate(_ASCII_TO_DEVANAGARI)}"
+        if ne_sec not in query and ne_sec not in seen:
+            expansions.append(ne_sec)
+            seen.add(ne_sec)
+
+    for en_term, ne_term in _EN_TO_NE_LEGAL_TERMS:
+        if re.search(rf"\b{re.escape(en_term)}s?\b", lowered) and ne_term not in query and ne_term not in seen:
+            expansions.append(ne_term)
+            seen.add(ne_term)
+
+    if not expansions:
+        return query
+    return f"{query} {' '.join(expansions)}"
+
+
+def _authority_rank_key(chunk: dict[str, Any]) -> float:
+    """Score chunk combining retrieval score with 7-tier Authority Tier bonus."""
+    base_score = float(chunk.get("score") or 0.0)
+    tier = chunk.get("authority_tier")
+    if isinstance(tier, int) and 1 <= tier <= 7:
+        return base_score + (8 - tier) * 0.05
+    return base_score
+
+
+def _prioritize_by_authority(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Stable-sort Provisions so higher-authority instruments rank ahead at similar relevance."""
+    if len(chunks) <= 1:
+        return chunks
+    return sorted(chunks, key=_authority_rank_key, reverse=True)
 
 
 def _extract_section_numbers(query: str) -> list[int]:
@@ -295,7 +364,8 @@ class RAGPipeline:
                 exact_ch["score"] = max(float(exact_ch.get("score", 0.0)), 1.0)
                 exact_hits.append(exact_ch)
 
-        embeddings = self.embedder.embed_texts([query])
+        search_query = _expand_legal_query(query)
+        embeddings = self.embedder.embed_texts([search_query])
         query_dense = embeddings["dense_vecs"][0].tolist()
         query_sparse = embeddings["lexical_weights"][0]
 
@@ -322,7 +392,7 @@ class RAGPipeline:
 
         # Cross-encoder reranking
         if self.reranker and results:
-            results = self.reranker.rerank(query=query, candidates=results, top_k=k)
+            results = self.reranker.rerank(query=search_query, candidates=results, top_k=k)
         else:
             results = results[:k]
 
@@ -335,6 +405,7 @@ class RAGPipeline:
                     merged.append(r)
             results = merged[: max(k, len(exact_hits))]
 
+        results = _prioritize_by_authority(results)
         logger.info("Retrieved %d chunks for query: %s", len(results), query[:80])
         return results
 
@@ -405,6 +476,8 @@ class RAGPipeline:
             parts.append(f"उपदफा ({hierarchy['sub']})")
         if "clause" in hierarchy:
             parts.append(f"खण्ड ({hierarchy['clause']})")
+        if "sub_cl" in hierarchy:
+            parts.append(f"उपखण्ड ({hierarchy['sub_cl']})")
             
         return ", ".join(parts)
 
@@ -420,6 +493,8 @@ class RAGPipeline:
             parts.append(f"उपदफा ({hierarchy['sub']})")
         if "clause" in hierarchy:
             parts.append(f"खण्ड ({hierarchy['clause']})")
+        if "sub_cl" in hierarchy:
+            parts.append(f"उपखण्ड ({hierarchy['sub_cl']})")
         return " → ".join(parts) if parts else "—"
 
     def _points_to_chunks(
@@ -437,6 +512,7 @@ class RAGPipeline:
                 continue
             chunks.append({
                 "chunk_id": cid,
+                "parent_id": payload.get("parent_id"),
                 "act_source": payload.get("act_source", ""),
                 "act_slug": payload.get("act_slug"),
                 "act_title": payload.get("act_title"),
@@ -449,6 +525,12 @@ class RAGPipeline:
                 "provisos": payload.get("provisos", []),
                 "explanations": payload.get("explanations", []),
                 "status": payload.get("status"),
+                "effective_date": payload.get("effective_date"),
+                "bs_year": payload.get("bs_year"),
+                "authority_tier": payload.get("authority_tier"),
+                "source_type": payload.get("source_type"),
+                "requirement_category": payload.get("requirement_category"),
+                "amendment_note": payload.get("amendment_note"),
             })
         return chunks
 
@@ -522,12 +604,20 @@ class RAGPipeline:
                 for s in self._points_to_chunks(points, seen_ids=seen_ids)
                 if s.get("type") != "section_summary"
             ]
-            siblings.sort(
-                key=lambda s: (
-                    int((s.get("hierarchy") or {}).get("sub") or 0),
-                    str((s.get("hierarchy") or {}).get("clause") or ""),
+            def _sibling_sort_key(sib: dict[str, Any]) -> tuple[int, str, str]:
+                sh = sib.get("hierarchy") or {}
+                raw_sub = str(sh.get("sub") or "0").translate(_DEVANAGARI_DIGITS)
+                try:
+                    sub_num = int(raw_sub)
+                except ValueError:
+                    sub_num = 0
+                return (
+                    sub_num,
+                    str(sh.get("clause") or "").translate(_DEVANAGARI_DIGITS),
+                    str(sh.get("sub_cl") or "").translate(_DEVANAGARI_DIGITS),
                 )
-            )
+
+            siblings.sort(key=_sibling_sort_key)
             return siblings
 
         except Exception as e:  # noqa: BLE001
@@ -549,16 +639,31 @@ class RAGPipeline:
         page = chunk.get("page")
         text = chunk.get("text", "") if text_override is None else text_override
 
-        extra_parts = [f"  तर: {proviso}" for proviso in chunk.get("provisos", [])]
+        extra_parts = [f"  प्रतिबन्धात्मक वाक्यांश: {proviso}" for proviso in chunk.get("provisos", [])]
         if include_explanations:
             for explanation in chunk.get("explanations", []):
                 extra_parts.append(f"  स्पष्टीकरण: {explanation}")
 
+        meta_items: list[str] = []
+        tier = chunk.get("authority_tier")
+        if tier is not None:
+            meta_items.append(f"Authority Tier: {tier}")
+        src_type = chunk.get("source_type")
+        if src_type:
+            meta_items.append(f"Source Type: {src_type}")
+        req_cat = chunk.get("requirement_category")
+        if req_cat:
+            meta_items.append(f"Requirement Category: {req_cat}")
+        amend_note = chunk.get("amendment_note")
+        if amend_note:
+            meta_items.append(f"संशोधन: {amend_note}")
+
+        meta_line = f"\n  वर्गीकरण: {' | '.join(meta_items)}" if meta_items else ""
         page_line = f"\n  पृष्ठ: {page}" if page is not None else ""
         block = (
             f"[सन्दर्भ {index}]\n"
             f"  ऐन: {act}\n"
-            f"  स्थान: {hierarchy}{page_line}\n"
+            f"  स्थान: {hierarchy}{meta_line}{page_line}\n"
             f"  📌 उद्धृत गर्नुहोस्: {citation}\n"
             f"  पाठ: {text}"
         )
@@ -667,18 +772,19 @@ class RAGPipeline:
         header_cost: int,
     ) -> tuple[list[str], list[dict[str, Any]], set[str], int]:
         """Pack primary Provisions in rank order within *prov_budget*."""
+        ordered_provisions = _prioritize_by_authority(provisions)
         covered_sections = {
             (
                 p.get("act_source", ""),
                 p.get("hierarchy", {}).get("ch"),
                 p.get("hierarchy", {}).get("sec"),
             )
-            for p in provisions
-            if p.get("type", "") in ("subsection", "clause")
+            for p in ordered_provisions
+            if p.get("type", "") in ("subsection", "clause", "sub_clause")
         }
         filtered_provisions = [
             p
-            for p in provisions
+            for p in ordered_provisions
             if not (
                 p.get("type", "") == "section_summary"
                 and (
@@ -749,7 +855,7 @@ class RAGPipeline:
             prov_type = provision.get("type", "")
             h = provision.get("hierarchy", {})
             section_key = (provision.get("act_source", ""), h.get("ch"), h.get("sec"))
-            if prov_type not in ("clause", "subsection") or section_key in expanded_sections:
+            if prov_type not in ("clause", "subsection", "sub_clause") or section_key in expanded_sections:
                 continue
             expanded_sections.add(section_key)
             siblings = self._fetch_section_siblings(provision, seen_ids)
@@ -760,10 +866,13 @@ class RAGPipeline:
                         continue
                     seen_ids.add(sid)
                 idx = len(packed_provisions) + 1
-                sib_block = self._format_provision_block(idx, sib, include_explanations=False)
+                sib_block = self._format_provision_block(idx, sib, include_explanations=True)
                 sib_cost = estimate_tokens(sib_block)
                 if used_prov_tokens + sib_cost > prov_budget:
-                    break
+                    sib_block = self._format_provision_block(idx, sib, include_explanations=False)
+                    sib_cost = estimate_tokens(sib_block)
+                    if used_prov_tokens + sib_cost > prov_budget:
+                        break
                 packed_provisions.append(sib_block)
                 used_prov_tokens += sib_cost
                 if target_chunks is not None:
