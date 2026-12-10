@@ -352,7 +352,19 @@ def main(argv=None):
         action="store_true",
         help="Ignore cached *.meta.json and re-extract Act metadata from front-matter pages.",
     )
+    parser.add_argument(
+        "--reextract",
+        action="store_true",
+        help="Overwrite existing extracted .txt and _dataset.json outputs (implied by --force-ocr).",
+    )
+    parser.add_argument(
+        "--act",
+        nargs="+",
+        default=None,
+        help="Only process the specified Act slug(s) or filename(s) (e.g. --act company_act_2063).",
+    )
     args = parser.parse_args(argv)
+    reextract = args.reextract or args.force_ocr
 
     settings = get_settings()
     input_dir = os.path.join(settings.BASE_DIR, "input_pdfs")
@@ -377,13 +389,33 @@ def main(argv=None):
             return
         sources = [(slugify(p), p, False) for p in pdf_files]
 
+    if args.act:
+        target_slugs = {slugify(a) for a in args.act}
+        sources = [s for s in sources if s[0].lower() in target_slugs]
+        if not sources:
+            print(f"No matching Acts found for --act {args.act}")
+            return
+
     for act_slug, source_path, from_text in sources:
-        print(f"\nProcessing {source_path}...")
         raw_text_path = os.path.join(texts_dir, f"{act_slug}.txt")
+        output_filename = f"{act_slug}_dataset.json"
+        output_path = os.path.join(output_dir, output_filename)
+
+        if os.path.exists(output_path) and not reextract:
+            print(f"\nSkipping {act_slug}: {output_path} already exists (use --reextract to overwrite).")
+            continue
+
+        print(f"\nProcessing {source_path}...")
 
         if from_text:
             with open(source_path, "r", encoding="utf-8") as f:
                 raw_pages = parse_paged_text(f.read())
+            is_fresh_ocr = False
+        elif os.path.exists(raw_text_path) and not reextract:
+            print(f"  Reusing existing text {raw_text_path} (use --reextract or --force-ocr to re-run OCR).")
+            with open(raw_text_path, "r", encoding="utf-8") as f:
+                raw_pages = parse_paged_text(f.read())
+            is_fresh_ocr = False
         else:
             raw_pages = []
             with PdfExtractor(source_path, force_ocr=args.force_ocr) as extractor:
@@ -397,6 +429,7 @@ def main(argv=None):
             with open(raw_text_path, "w", encoding="utf-8") as f:
                 f.write(format_paged_text(raw_pages))
             print(f"  Saved raw OCR text to {raw_text_path}")
+            is_fresh_ocr = True
 
         cleaned_pages = [(page_num, cleaner.clean(raw)) for page_num, raw in raw_pages]
 
@@ -409,11 +442,8 @@ def main(argv=None):
             use_llm_metadata=not args.no_llm_metadata,
             metadata_pages=args.metadata_pages,
             meta_cache_path=meta_cache_path,
-            refresh_metadata=(args.refresh_metadata or not from_text),
+            refresh_metadata=(args.refresh_metadata or is_fresh_ocr),
         )
-
-        output_filename = f"{act_slug}_dataset.json"
-        output_path = os.path.join(output_dir, output_filename)
 
         print(f"  Writing output to {output_path}...")
         with open(output_path, "w", encoding="utf-8") as f:
