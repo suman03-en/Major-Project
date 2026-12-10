@@ -838,6 +838,146 @@ class TestRAGPipelineSeams(unittest.TestCase):
         self.assertIn("sec43-sub1", chunk_ids)
         self.assertIn("sec43-sub2", chunk_ids)
 
+    def test_sibling_expansion_from_sub_clause_preserves_order_and_explanations(self):
+        class SubClauseStore:
+            def __init__(self, initial_chunks):
+                self._initial = initial_chunks
+                self.collection_name = "test"
+                self.client = self
+
+            def search(self, *args, **kwargs):
+                return self._initial
+
+            def scroll(self, *args, **kwargs):
+                pts = [
+                    SimpleNamespace(
+                        payload={
+                            "chunk_id": "sec5-sub1-cl(ख)-subcl(२)",
+                            "act_source": "company_act_2063",
+                            "act_title": "कम्पनी ऐन, २०६३",
+                            "type": "sub_clause",
+                            "hierarchy": {"ch": 2, "sec": 5, "sub": 1, "clause": "ख", "sub_cl": "२"},
+                            "text": "SUB_CL_2 text for test retrieval.",
+                            "authority_tier": 2,
+                            "requirement_category": "Statutory",
+                        }
+                    ),
+                    SimpleNamespace(
+                        payload={
+                            "chunk_id": "sec5-sub1-cl(ख)-subcl(१)",
+                            "act_source": "company_act_2063",
+                            "act_title": "कम्पनी ऐन, २०६३",
+                            "type": "sub_clause",
+                            "hierarchy": {"ch": 2, "sec": 5, "sub": 1, "clause": "ख", "sub_cl": "१"},
+                            "text": "SUB_CL_1 text for test retrieval.",
+                            "explanations": ["स्पष्टीकरण: यस उपदफाको प्रयोजनको लागि..."],
+                            "provisos": ["तर सो म्याद थप गर्न सकिनेछ।"],
+                            "authority_tier": 2,
+                            "requirement_category": "Statutory",
+                        }
+                    ),
+                ]
+                return pts, None
+
+        primary = [
+            {
+                "chunk_id": "sec5-sub1-cl(क)",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "type": "sub_clause",
+                "hierarchy": {"ch": 2, "sec": 5, "sub": 1, "clause": "क", "sub_cl": "१"},
+                "text": "PRIMARY_SUB_CL text for test retrieval.",
+                "authority_tier": 2,
+                "requirement_category": "Statutory",
+                "score": 0.9,
+            }
+        ]
+        rag = RAGPipeline(
+            embedder=FakeEmbedder(),  # type: ignore[arg-type]
+            vector_store=SubClauseStore(primary),  # type: ignore[arg-type]
+            llm_client=FakeLLMClient(),
+            use_graph=False,
+            max_siblings_per_section=3,
+            max_context_tokens=3500,
+        )
+        ctx = rag.assemble_context("दफा ५", primary, [])
+        self.assertIn("SUB_CL_1", ctx)
+        self.assertIn("SUB_CL_2", ctx)
+        self.assertLess(ctx.index("SUB_CL_1"), ctx.index("SUB_CL_2"))
+        self.assertIn("स्पष्टीकरण: यस उपदफाको प्रयोजनको लागि", ctx)
+        self.assertIn("प्रतिबन्धात्मक वाक्यांश:", ctx)
+        self.assertIn("उपखण्ड (१)", ctx)
+
+    def test_authority_tier_prioritization_and_metadata_in_context(self):
+        chunks = [
+            {
+                "chunk_id": "dir-sec3",
+                "act_source": "company_nirdesika_2072",
+                "act_title": "कम्पनी निर्देशिका, २०७२",
+                "type": "section",
+                "hierarchy": {"sec": 3},
+                "text": "Directive procedure for registration of company.",
+                "authority_tier": 5,
+                "source_type": "Directive",
+                "requirement_category": "Administrative",
+                "amendment_note": "संशोधन २०७५",
+                "score": 0.85,
+            },
+            {
+                "chunk_id": "act-sec3",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "type": "section",
+                "hierarchy": {"sec": 3},
+                "text": "Statutory requirement for company incorporation.",
+                "authority_tier": 2,
+                "source_type": "Act",
+                "requirement_category": "Statutory",
+                "score": 0.83,
+            },
+        ]
+        rag = RAGPipeline(
+            embedder=FakeEmbedder(),  # type: ignore[arg-type]
+            vector_store=FakeVectorStore([]),  # type: ignore[arg-type]
+            llm_client=FakeLLMClient(),
+            use_graph=False,
+            max_siblings_per_section=0,
+            max_context_tokens=3500,
+        )
+        ctx = rag.assemble_context("कम्पनी दर्ता", chunks, [])
+        self.assertLess(ctx.index("act-sec3" if "act-sec3" in ctx else "कम्पनी ऐन, २०६३"), ctx.index("कम्पनी निर्देशिका, २०७२"))
+        self.assertIn("Authority Tier: 2", ctx)
+        self.assertIn("Statutory", ctx)
+        self.assertIn("Authority Tier: 5", ctx)
+        self.assertIn("Administrative", ctx)
+        self.assertIn("संशोधन २०७५", ctx)
+
+    def test_bilingual_query_expansion_enriches_retrieval_query(self):
+        class CapturingEmbedder:
+            def __init__(self):
+                self.queries = []
+
+            def embed_texts(self, texts):
+                self.queries.extend(texts)
+                return {
+                    "dense_vecs": np.array([[0.1] * 4 for _ in texts]),
+                    "lexical_weights": [{"कम्पनी": 1.0} for _ in texts],
+                }
+
+        embedder = CapturingEmbedder()
+        rag = RAGPipeline(
+            embedder=embedder,  # type: ignore[arg-type]
+            vector_store=FakeVectorStore([]),  # type: ignore[arg-type]
+            llm_client=FakeLLMClient(),
+            use_graph=False,
+        )
+        rag.retrieve_chunks("private company incorporation section 5", top_k=3)
+        self.assertTrue(embedder.queries)
+        expanded = embedder.queries[0]
+        self.assertIn("प्राइभेट कम्पनी", expanded)
+        self.assertIn("दर्ता", expanded)
+        self.assertIn("दफा ५", expanded)
+
 
 if __name__ == "__main__":
     unittest.main()

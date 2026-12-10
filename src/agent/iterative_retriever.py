@@ -39,7 +39,8 @@ Respond with ONLY a compact JSON object (no prose):
   ]
 }
 Rules:
-- Set "sufficient": true and "next_actions": [] if the context already answers the question or no clear follow-up exists.
+- Set "sufficient": true and "next_actions": [] if the context already answers the question (including statutory authority, exceptions/provisos, and applicable entity types) or no clear follow-up exists.
+- Check hierarchy completeness: if only a lower-authority Directive (Tier 5) is retrieved for a statutory duty, consider searching the Act (Tier 2), and vice versa for procedural forms.
 - If a retrieved provision explicitly cross-references another section (e.g. "दफा १६६" or "Section 166"), emit a "fetch_section" action with integer "sec_num".
 - Emit at most 2 actions in "next_actions"."""
 
@@ -78,9 +79,13 @@ def _summarize_context(
     for idx, ch in enumerate(chunks, 1):
         h = ch.get("hierarchy", {})
         sec = h.get("sec", "?")
+        sub = f"({h['sub']})" if "sub" in h else ""
+        clause = f" खण्ड ({h['clause']})" if "clause" in h else ""
         act = ch.get("act_source", "")
+        tier = ch.get("authority_tier")
+        tier_label = f" tier={tier}" if tier is not None else ""
         text = ch.get("text", "").replace("\n", " ")[:_MAX_PROVISION_PREVIEW_CHARS]
-        lines.append(f"{idx}. [{act} दफा {sec}] {text}")
+        lines.append(f"{idx}. [{act}{tier_label} दफा {sec}{sub}{clause}] {text}")
 
     if graph:
         lines.append("")

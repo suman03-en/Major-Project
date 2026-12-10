@@ -32,10 +32,11 @@ Respond with ONLY a compact JSON object (no prose):
 }
 
 Rules:
-- Always write every entry in "sub_queries" in clear Nepali Devanagari legal terminology.
+- Always write every entry in "sub_queries" in clear Nepali Devanagari legal terminology (preserving any explicit Nepali/English legal instrument or section numbers and relevant synonyms).
+- Expand both statutory terms (ऐन, दफा, उपदफा, खण्ड, प्रतिबन्धात्मक वाक्यांश/अपवाद, संशोधन) and subordinate administrative terms (नियमावली, निर्देशिका, प्रक्रिया, फाराम) when relevant.
 - SIMPLE: single focused legal fact or section lookup -> 1 concise Nepali query.
-- BROAD: vague, broad, or semantic question -> 2 to 3 complementary Nepali queries covering different statutory angles.
-- MULTI_PART: compound or comparison question with multiple sub-questions -> 2 to 3 independent Nepali sub-queries (one per sub-question or compared entity).
+- BROAD: vague, broad, or semantic question -> 2 to 3 complementary Nepali queries covering statutory rules, exceptions, and administrative procedures.
+- MULTI_PART: compound or comparison question with multiple sub-questions -> 2 to 3 independent Nepali sub-queries (one per sub-question or compared entity/instrument).
 - Never emit more than 3 sub_queries."""
 
 
