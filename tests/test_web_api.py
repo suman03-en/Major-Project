@@ -102,6 +102,14 @@ class TestFrontendStructure(unittest.TestCase):
         self.assertNotIn("<style>", index_text)
         self.assertIn('/static/js/main.js', index_text)
 
+        css_text = (web_dir / "static/css/chat.css").read_text(encoding="utf-8")
+        self.assertIn(".table-wrapper", css_text)
+        self.assertIn("@container", css_text)
+
+        md_js_text = (web_dir / "static/js/markdown.js").read_text(encoding="utf-8")
+        self.assertIn("table-wrapper", md_js_text)
+        self.assertIn('role', md_js_text)
+
 
 if __name__ == "__main__":
     unittest.main()
