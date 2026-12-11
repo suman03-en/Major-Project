@@ -18,14 +18,11 @@ __pycache__
 
 #Ignore everything inside these folders
 input_pdfs/*
-extracted_jsons/*
-ner_outputs/*
+extracted_jsons/.ingest_manifest.json
 
 # But don't ignore the .gitkeep files! 
 # (The '!' means "except")
 !input_pdfs/.gitkeep
-!extracted_jsons/.gitkeep
-!ner_outputs/.gitkeep
 
 # Python cache
 __pycache__/
