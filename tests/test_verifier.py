@@ -182,6 +182,32 @@ class TestVerificationLayerCitations(unittest.TestCase):
         self.assertIn("Labor Act, 2074", res_bad.ungrounded_citations)
         self.assertIn("Verification Notice", res_bad.answer)
 
+    def test_nepali_act_extraction_stops_at_danda_sentence_boundary(self) -> None:
+        verifier = VerificationLayer()
+        chunks = [
+            {
+                "chunk_id": "c-3",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "hierarchy": {"sec": 3},
+                "status": "active",
+                "text": "कम्पनीको संस्थापना।",
+            },
+        ]
+
+        answer = (
+            "जानकारी उपलब्ध छैन। कम्पनी ऐन, २०६३ को दफा ३ अनुसार। "
+            "अनिवार्य छ। कम्पनी ऐन, २०६३।"
+        )
+        res = verifier.verify(answer, chunks=chunks)
+        self.assertEqual(res.cited_acts, ["कम्पनी ऐन, २०६३"])
+        self.assertEqual(res.ungrounded_citations, [])
+
+        # Real ungrounded Act after a danda must still be flagged accurately
+        bad = "यस्तो व्यवस्था छैन। श्रम ऐन, २०७४ अनुसार लागू हुन्छ।"
+        res_bad = verifier.verify(bad, chunks=chunks)
+        self.assertEqual(res_bad.ungrounded_citations, ["श्रम ऐन, २०७४"])
+
     def test_act_grounding_rejects_empty_tokens_and_single_shared_generic_token(self) -> None:
         verifier = VerificationLayer()
         grounded = [({"company"}, "2063")]
