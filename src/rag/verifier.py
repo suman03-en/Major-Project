@@ -66,8 +66,11 @@ _CLAUSE_LINE_MARKER_PATTERN = re.compile(r"(?:^|\n|[,;।]\s*|\)\s*)\s*\(\s*([�
 
 _SUBSECTION_LINE_MARKER_PATTERN = re.compile(r"(?:^|\n)\s*\(\s*([०-९\d]+)\s*\)")
 
+# Exclude Devanagari danda (। U+0964) and double danda (॥ U+0965) so Act matches never cross sentence boundaries.
+_DEV_WORD = r"[\u0900-\u0963\u0966-\u097F]"
+
 _NEPALI_ACT_PATTERN = re.compile(
-    r"([\u0900-\u097F]+(?:\s+[\u0900-\u097F]+){0,3}\s+(?:ऐन|नियमावली|निर्देशिका)(?:,?\s*[०-९\d]{4})?)"
+    rf"({_DEV_WORD}+(?:\s+{_DEV_WORD}+){{0,3}}\s+(?:ऐन|नियमावली|निर्देशिका)(?:,?\s*[०-९\d]{{4}})?)"
 )
 
 _ENGLISH_ACT_PATTERN = re.compile(
@@ -75,7 +78,7 @@ _ENGLISH_ACT_PATTERN = re.compile(
 )
 
 _ACT_SECTION_PAIR_NEPALI = re.compile(
-    r"([\u0900-\u097F]+(?:\s+[\u0900-\u097F]+){0,3}\s+(?:ऐन|नियमावली|निर्देशिका)(?:,?\s*[०-९\d]{4})?)"
+    rf"({_DEV_WORD}+(?:\s+{_DEV_WORD}+){{0,3}}\s+(?:ऐन|नियमावली|निर्देशिका)(?:,?\s*[०-९\d]{{4}})?)"
     r"\s*(?:,\s*|\s+को\s+|\s+अनुसार\s+|\s*बमोजिम\s+)"
     r"(?<!उप)दफा\s*([०-९\d]+)"
 )
@@ -227,9 +230,10 @@ def _normalize_act_tokens(raw: str) -> tuple[set[str], str | None]:
 
 
 def _clean_nepali_act_phrase(phrase: str) -> str | None:
-    """Strip stopwords and reject generic/un-dated Nepali Act or Niyamawali phrases."""
+    """Strip sentence punctuation/stopwords and reject generic/un-dated Nepali Act phrases."""
+    phrase = re.split(r"[।॥]", phrase)[-1]
     words = phrase.strip().split()
-    while len(words) > 2 and words[0] in _NEPALI_STOPWORDS:
+    while len(words) > 2 and (words[0] in _NEPALI_STOPWORDS or words[0] in _NEPALI_GENERIC_PREFIXES):
         words.pop(0)
     if len(words) < 2 or words[0] in _NEPALI_GENERIC_PREFIXES:
         return None
