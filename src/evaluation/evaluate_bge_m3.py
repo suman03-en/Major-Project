@@ -4,7 +4,8 @@ BGE-M3 Retrieval Evaluation Script
 Evaluates Dense, Sparse, Hybrid, and Reranker retrieval methods
 using the golden dataset against the Nepal Company Act corpus.
 
-Metrics computed: MRR, NDCG, Recall, Precision, MAP, Hit Rate at K=1,5,10.
+Metrics computed: Recall@K (K=1,3,5,10) plus MRR@K and NDCG@K at max(K_VALUES) (K=10).
+Recall@1 is reported once and serves as Top-1 Accuracy for single-gold evaluation.
 
 Usage:
     python src/evaluation/evaluate_bge_m3.py
@@ -39,7 +40,7 @@ logger = logging.getLogger(__name__)
 # Configuration
 # ---------------------------------------------------------------------------
 RERANKER_MODEL_NAME = "BAAI/bge-reranker-v2-m3"
-K_VALUES = [1, 3, 5, 7, 10]
+K_VALUES = [1, 3, 5, 10]
 HYBRID_DENSE_WEIGHT = 1.0
 HYBRID_SPARSE_WEIGHT = 0.3
 RERANKER_TOP_N = 100  # Re-rank top-N results from hybrid
@@ -278,87 +279,76 @@ def evaluate_retrieval(
 # ---------------------------------------------------------------------------
 def compute_all_metrics(run, qrels, k_values):
     """
-    Compute MRR, NDCG, Recall, Precision, MAP, and Hit Rate at multiple K values.
+    Compute Recall@K for each K in k_values, plus MRR@K and NDCG@K at max(k_values).
+
+    For single-gold binary relevance, Recall@1 equals Top-1 Accuracy, so MRR and NDCG
+    are only emitted at the largest cutoff (default K=10) to avoid redundant metrics.
+    HitRate, MAP, and Precision are omitted for single-gold binary evaluation.
 
     Args:
         run: dict[qid -> dict[docid -> score]]
         qrels: dict[qid -> dict[docid -> relevance]]
-        k_values: list of K values to evaluate
+        k_values: non-empty sequence of positive integer K cutoffs
 
     Returns:
         dict with metric names as keys and float values
     """
+    k_list = sorted({int(k) for k in k_values})
+    if not k_list or any(k <= 0 for k in k_list):
+        raise ValueError(f"k_values must be a non-empty sequence of positive integers, got {list(k_values)!r}.")
+    ranking_k = k_list[-1]
+
     metrics = {}
+    recall_sums = {k: 0.0 for k in k_list}
+    mrr_sum = 0.0
+    ndcg_sum = 0.0
+    num_queries = 0
 
-    for k in k_values:
-        mrr_sum = 0.0
-        ndcg_sum = 0.0
-        recall_sum = 0.0
-        precision_sum = 0.0
-        map_sum = 0.0
-        hit_sum = 0.0
-        num_queries = 0
+    for qid, doc_scores in run.items():
+        if qid not in qrels:
+            continue
 
-        for qid, doc_scores in run.items():
-            if qid not in qrels:
-                continue
+        num_queries += 1
+        relevant_docs = {did for did, rel in qrels[qid].items() if rel > 0}
+        num_relevant = len(relevant_docs)
 
-            num_queries += 1
-            relevant_docs = {did for did, rel in qrels[qid].items() if rel > 0}
-            num_relevant = len(relevant_docs)
+        # Sort docs by score descending once per query
+        sorted_docs = sorted(doc_scores.items(), key=lambda x: x[1], reverse=True)
+        top_rank_docs = [docid for docid, _ in sorted_docs[:ranking_k]]
 
-            # Sort docs by score descending
-            sorted_docs = sorted(doc_scores.items(), key=lambda x: x[1], reverse=True)
-            top_k_docs = [docid for docid, _ in sorted_docs[:k]]
-
-            # --- MRR@K ---
-            mrr = 0.0
-            for rank, docid in enumerate(top_k_docs, 1):
-                if docid in relevant_docs:
-                    mrr = 1.0 / rank
-                    break
-            mrr_sum += mrr
-
-            # --- NDCG@K ---
-            dcg = 0.0
-            for rank, docid in enumerate(top_k_docs, 1):
-                rel = qrels[qid].get(docid, 0)
-                dcg += (2**rel - 1) / np.log2(rank + 1)
-
-            ideal_rels = sorted(qrels[qid].values(), reverse=True)
-            idcg = 0.0
-            for rank, rel in enumerate(ideal_rels[:k], 1):
-                idcg += (2**rel - 1) / np.log2(rank + 1)
-
-            ndcg_sum += (dcg / idcg) if idcg > 0 else 0.0
-
-            # --- Recall@K ---
+        # --- Recall@K ---
+        for k in k_list:
+            top_k_docs = top_rank_docs[:k]
             retrieved_relevant = len(set(top_k_docs) & relevant_docs)
-            recall_sum += (retrieved_relevant / num_relevant) if num_relevant > 0 else 0.0
+            recall_sums[k] += (retrieved_relevant / num_relevant) if num_relevant > 0 else 0.0
 
-            # --- Precision@K ---
-            precision_sum += retrieved_relevant / k
+        # --- MRR@ranking_k ---
+        mrr = 0.0
+        for rank, docid in enumerate(top_rank_docs, 1):
+            if docid in relevant_docs:
+                mrr = 1.0 / rank
+                break
+        mrr_sum += mrr
 
-            # --- MAP@K (Average Precision at K) ---
-            ap = 0.0
-            relevant_count = 0
-            for rank, docid in enumerate(top_k_docs, 1):
-                if docid in relevant_docs:
-                    relevant_count += 1
-                    ap += relevant_count / rank
-            map_sum += (ap / min(num_relevant, k)) if num_relevant > 0 else 0.0
+        # --- NDCG@ranking_k ---
+        dcg = 0.0
+        for rank, docid in enumerate(top_rank_docs, 1):
+            rel = qrels[qid].get(docid, 0)
+            dcg += (2**rel - 1) / np.log2(rank + 1)
 
-            # --- Hit Rate@K ---
-            hit_sum += 1.0 if retrieved_relevant > 0 else 0.0
+        ideal_rels = sorted(qrels[qid].values(), reverse=True)
+        idcg = 0.0
+        for rank, rel in enumerate(ideal_rels[:ranking_k], 1):
+            idcg += (2**rel - 1) / np.log2(rank + 1)
 
-        # Average over all queries
-        n = max(num_queries, 1)
-        metrics[f"MRR@{k}"] = round(mrr_sum / n, 6)
-        metrics[f"NDCG@{k}"] = round(ndcg_sum / n, 6)
-        metrics[f"Recall@{k}"] = round(recall_sum / n, 6)
-        metrics[f"Precision@{k}"] = round(precision_sum / n, 6)
-        metrics[f"MAP@{k}"] = round(map_sum / n, 6)
-        metrics[f"HitRate@{k}"] = round(hit_sum / n, 6)
+        ndcg_sum += (dcg / idcg) if idcg > 0 else 0.0
+
+    # Average over all queries
+    n = max(num_queries, 1)
+    for k in k_list:
+        metrics[f"Recall@{k}"] = round(recall_sums[k] / n, 6)
+    metrics[f"MRR@{ranking_k}"] = round(mrr_sum / n, 6)
+    metrics[f"NDCG@{ranking_k}"] = round(ndcg_sum / n, 6)
 
     return metrics
 
@@ -475,31 +465,42 @@ def _print_section_table(
     *,
     signed: bool = False,
 ) -> None:
-    """Print a K-indexed metric or delta table for each retrieval method."""
-    metric_names = ["MRR", "NDCG", "Recall", "Precision", "MAP", "HitRate"]
-    print("\n" + "=" * 90)
+    """Print a compact summary metric or delta table for each retrieval method."""
+    k_list = sorted({int(k) for k in k_values})
+    if not k_list:
+        return
+    ranking_k = k_list[-1]
+    columns: list[tuple[str, str]] = [
+        (f"Recall@{k}", "Recall@1 (Top-1)" if k == 1 else f"Recall@{k}") for k in k_list
+    ]
+    columns.extend(
+        [
+            (f"MRR@{ranking_k}", f"MRR@{ranking_k}"),
+            (f"NDCG@{ranking_k}", f"NDCG@{ranking_k}"),
+        ]
+    )
+
+    print("\n" + "=" * 96)
     print(f"  {title}")
-    print("=" * 90)
+    print("=" * 96)
 
-    for k in k_values:
-        header = f"{'Method':<22}"
-        for m in metric_names:
-            header += f" | {m + '@' + str(k):>10}"
-        print(f"\n  K = {k}")
-        print(f"  {header}")
-        print(f"  {'-' * len(header)}")
+    header = f"{'Method':<22}"
+    for _, col_label in columns:
+        header += f" | {col_label:>{max(10, len(col_label))}}"
+    print(f"\n  {header}")
+    print(f"  {'-' * len(header)}")
 
-        for method_key, method_metrics in section_data.items():
-            label = method_labels.get(method_key, method_key.capitalize())
-            row = f"  {label:<22}"
-            for m in metric_names:
-                key = f"{m}@{k}"
-                if signed:
-                    cell = f"{method_metrics[key]:>+10.4f}" if key in method_metrics else f"{'n/a':>10}"
-                else:
-                    cell = f"{method_metrics.get(key, 0.0):>10.4f}"
-                row += f" | {cell}"
-            print(row)
+    for method_key, method_metrics in section_data.items():
+        label = method_labels.get(method_key, method_key.capitalize())
+        row = f"  {label:<22}"
+        for metric_key, col_label in columns:
+            width = max(10, len(col_label))
+            if signed:
+                cell = f"{method_metrics[metric_key]:>+{width}.4f}" if metric_key in method_metrics else f"{'n/a':>{width}}"
+            else:
+                cell = f"{method_metrics.get(metric_key, 0.0):>{width}.4f}"
+            row += f" | {cell}"
+        print(row)
 
 
 def _print_metric_tables(

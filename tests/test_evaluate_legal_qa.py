@@ -1,8 +1,13 @@
+import io
 import json
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
-from src.evaluation.evaluate_legal_qa import EVAL_PATH
+from src.evaluation.evaluate_legal_qa import EVAL_PATH, main
+from src.rag.verifier import VerificationLayer
 
 
 class TestEvaluateLegalQA(unittest.TestCase):
@@ -109,6 +114,50 @@ class TestEvaluateLegalQA(unittest.TestCase):
         self.assertIn("by_category", summary)
         self.assertIn("multi_section", summary["by_category"])
         self.assertIn("insufficient_sources", summary["by_category"])
+
+    def test_main_saves_json_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            eval_file = tmp_path / "cases.json"
+            out_file = tmp_path / "nested" / "legal_qa_results.json"
+            eval_file.write_text(
+                json.dumps(
+                    [
+                        {
+                            "id": "insuff_test",
+                            "category": "insufficient_sources",
+                            "query": "आयकर ऐन २०५८ को दर कति हो?",
+                            "expected_sections": [],
+                            "expected_insufficient": True,
+                        }
+                    ],
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            mock_rag = MagicMock()
+            mock_rag.verifier = VerificationLayer()
+            mock_rag.answer.return_value = {
+                "answer": "उपलब्ध सन्दर्भमा यस प्रश्नको पर्याप्त जानकारी छैन।",
+                "chunks": [],
+            }
+
+            with patch("src.evaluation.evaluate_legal_qa.RAGPipeline", return_value=mock_rag):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    payload = main(["--eval-path", str(eval_file), "--output", str(out_file)])
+
+            self.assertTrue(out_file.exists())
+            saved = json.loads(out_file.read_text(encoding="utf-8"))
+            self.assertEqual(saved, payload)
+            self.assertIn("timestamp", saved)
+            self.assertEqual(saved["eval_path"], str(eval_file))
+            self.assertEqual(saved["summary"]["total"], 1)
+            self.assertEqual(saved["summary"]["passed"], 1)
+            self.assertEqual(len(saved["results"]), 1)
+            self.assertEqual(saved["results"][0]["id"], "insuff_test")
+            self.assertIn("Results saved to:", buf.getvalue())
 
 
 if __name__ == "__main__":

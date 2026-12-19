@@ -1,6 +1,6 @@
 # Project Commands Reference
 
-All commands for running, developing, testing, and maintaining the **Nepali Legal RAG (`Bizzguide`)** system.
+All commands for running, developing, testing, and maintaining **BizGuide: A Knowledge-Driven Business Registration Navigation and Agentic Platform Using RAG and LLM**.
 
 ---
 
@@ -13,7 +13,7 @@ uv venv .venv --python 3.12
 uv pip install -r requirements-dev.txt --index-strategy unsafe-best-match
 ```
 
-Run the **Bizzguide FastAPI Web UI** locally (`http://localhost:8000`):
+Run the **BizGuide FastAPI Web UI** locally (`http://localhost:8000`):
 
 ```powershell
 .\.venv\Scripts\uvicorn.exe web.main:app --reload
@@ -44,10 +44,17 @@ docker compose logs -f rag
 docker compose down
 ```
 
-Start the **Web UI inside the `rag` container**:
+Start the **Web UI inside the `rag` container** (CPU default, `ENABLE_RERANK=false`):
 
 ```powershell
 docker compose exec rag uvicorn web.main:app --host 0.0.0.0 --port 8000
+```
+
+On an **NVIDIA GPU PC**, layer [`compose.gpu.yaml`](../compose.gpu.yaml) to run `rag` with CUDA (`Dockerfile.gpu`) and `ENABLE_RERANK=true` while teammates keep the CPU default:
+
+```powershell
+docker compose -f compose.yaml -f compose.gpu.yaml up -d --build
+docker compose -f compose.yaml -f compose.gpu.yaml exec rag uvicorn web.main:app --host 0.0.0.0 --port 8000
 ```
 
 Run **interactive CLI menus** inside `rag` (requires `-it`):
@@ -180,7 +187,7 @@ python -m src.evaluation.evaluate_legal_qa
 | `OLLAMA_HOST`, `OLLAMA_MODEL` | Local Ollama endpoint and model for `extract_ner --provider auto/ollama` | `http://localhost:11434`, `qwen2.5:3b` |
 | `EMBEDDING_MODEL` | HuggingFace repo ID or local merged checkpoint directory | `BAAI/bge-m3` |
 | `QDRANT_URL`, `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` | Qdrant and Neo4j connection settings | `http://localhost:6333`, `bolt://localhost:7687`, `neo4j`, `neo4j_pass` |
-| `ENABLE_RERANK`, `USE_GRAPH` | Enable cross-encoder reranking and Neo4j graph lookup in `web/main.py` | `True`, `False` (`.env.example` sets `false`) |
+| `ENABLE_RERANK`, `USE_GRAPH` | Enable cross-encoder reranking and Neo4j graph lookup in `web/main.py` | `False`, `False` (`compose.gpu.yaml` sets `ENABLE_RERANK=true`) |
 | `ENABLE_QUERY_TRANSFORM`, `ENABLE_CLAIM_VERIFICATION` | Toggle `QueryTransformer` and `VerificationLayer` | `True`, `True` |
 | `AGENT_MAX_LOOPS`, `AGENT_MAX_PROVISIONS`, `MAX_CONTEXT_TOKENS`, `MAX_SIBLINGS_PER_SECTION`, `MIN_RELEVANCE_SCORE` | Bounded retrieval & context budget controls | `2`, `8`, `3500`, `3`, `0.28` |
 

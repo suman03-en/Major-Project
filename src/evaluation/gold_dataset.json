@@ -1,406 +1,722 @@
 [
   {
-    "query": "कम्पनी सम्बन्धी कानूनलाई संशोधन र एकीकरण गर्न बनेको ऐनको मुख्य उद्देश्य वा प्रस्तावना के हो?",
-    "relevant_part_in_doc": "company_act_2063-2063-preamble"
+    "query": "कम्पनी ऐन, २०६३ कुन मितिदेखि लागू भएको मानिन्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec1-sub2",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "यस ऐनको संक्षिप्त नाम के रहेको छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec1-sub1"
+    "query": "नेपालको कम्पनी कानुन अनुसार सूचीकृत कम्पनी भन्नाले कस्तो कम्पनीलाई बुझिन्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clछ",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनी ऐन, २०६३ कहिलेदेखि प्रारम्भ भएको मानिन्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec1-sub2"
+    "query": "कम्पनीको बोनस शेयर कसरी जारी गरिन्छ र यसको कानुनी परिभाषा के हो?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clञ-p1",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनी ऐन, २०६३ को परिप्रेक्ष्यमा 'कम्पनी' भन्नाले के सम्झनु पर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clक"
+    "query": "कम्पनीको खुद सम्पत्ति वा नेट वर्थ गणना गर्दा के कस्ता रकमहरू कट्टा गरिन्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clञ-p3",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "'प्राइभेट कम्पनी' को कानूनी परिभाषा के हो?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clख"
+    "query": "कम्पनी दर्ताको लागि निवेदन दिएको कति दिनभित्र कम्पनी रजिष्ट्रारको कार्यालयले दर्ता प्रमाणपत्र दिनुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec5-sub1",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "प्राइभेट कम्पनी बाहेकको कम्पनीलाई यस ऐनले कुन कम्पनीको रुपमा परिभाषित गरेको छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clग"
+    "query": "कार्यालयले कम्पनी दर्ता गर्न अस्वीकार गरेमा चित्त नबुझ्ने निवेदकले कति दिनभित्र अदालतमा उजुरी गर्न पाउँछ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec6-sub3",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "सहायक कम्पनीलाई नियन्त्रणमा राख्ने कम्पनीलाई के भनिन्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clघ"
+    "query": "एउटा प्राइभेट कम्पनीमा बढीमा कति जनासम्म शेयरधनी रहन सक्छन्?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec9-sub1",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "मुख्य कम्पनीको नियन्त्रणमा रहेको कम्पनीलाई के भनिन्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clङ"
+    "query": "पब्लिक कम्पनी खोल्नको लागि न्यूनतम कति चुक्ता पूँजी आवश्यक पर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec11-sub1",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "नेपाल राज्यबाहिर संस्थापित कम्पनीलाई कम्पनी ऐनले के भनी परिभाषित गरेको छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clच"
+    "query": "कुन कुन व्यवसाय वा कारोबार सञ्चालन गर्न अनिवार्य रूपमा पब्लिक कम्पनी नै दर्ता गर्नुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec12",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "धितोपत्र विनिमय बजारमा आफ्नो धितोपत्र सूचीकृत गरेको पब्लिक कम्पनीलाई के भनिन्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clछ"
+    "query": "नियमावलीमा संख्या नतोकिएको अवस्थामा कम्पनीको प्रत्येक संस्थापकले कम्तीमा कति कित्ता शेयर खरिद गर्न मञ्जुर गर्नुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec19-sub3",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "आर्जित मुनाफाबाट सदस्यहरुलाई लाभांश वितरण गर्न नपाउने शर्तमा संस्थापित कम्पनीलाई के भनिन्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clज"
+    "query": "पब्लिक कम्पनीको उद्देश्य संशोधन गर्ने प्रस्तावमा असहमत शेयरधनीले कति दिनभित्र अदालतमा निवेदन दिइसक्नुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec21-sub4-clख",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "मुनाफाको उद्देश्य लिई कम्पनी संस्थापना गर्न चाहने व्यक्तिले कतिवटा उद्देश्य प्राप्तिका लागि कम्पनी संस्थापना गर्न सक्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec3-sub1"
+    "query": "पब्लिक कम्पनीले कारोबार सुरु गर्ने अनुमति पाएको कति समयभित्र आफ्नो प्रबन्धपत्र र नियमावली प्रकाशन गर्नुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec22-sub1",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "पब्लिक कम्पनी संस्थापनाको लागि कम्तीमा कति जना संस्थापक हुनु आवश्यक छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec3-sub2"
+    "query": "पब्लिक कम्पनीको प्रति शेयर अङ्कित मूल्य कति रुपैयाँ तोक्न सकिन्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec27-sub2",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनी संस्थापना गर्न चाहने व्यक्तिले प्रस्तावित नाम स्वीकृतिको लागि कहाँ र कसरी निवेदन दिनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec4-sub1"
+    "query": "शेयर बाँडफाँड भएको कति महिनाभित्र कम्पनीले शेयरधनीलाई शेयर प्रमाणपत्र उपलब्ध गराउनुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec33-sub1",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनी संस्थापनाको लागि निवेदन दिँदा प्रस्तावित कम्पनीको कुन मुख्य पत्र पेश गर्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec4-sub2-clक"
+    "query": "डिबेञ्चर जारी गरिसकेको कम्पनीको व्यवस्थापन वा स्वामित्व परिवर्तन भएमा कति दिनभित्र डिबेञ्चर ट्रष्टीलाई जानकारी गराउनुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec38-sub2",
+    "query_type": "exact_fact",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनी दर्ताको निवेदन साथ प्रबन्धपत्र बाहेक अर्को कुन अनिवार्य लिखत पेश गर्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec4-sub2-clख"
+    "query": "नाफा बाँड्न नपाइने गरी खोलिने कम्पनी र संस्थापक व्यक्तिको कानुनी अर्थ के हो?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clज",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "पब्लिक कम्पनी संस्थापना गर्नु अघि संस्थापकहरुबीच सम्झौता भएको रहेछ भने कुन कागजात पेश गर्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec4-sub2-clग"
+    "query": "शेयरको वास्तविक अंकित मूल्यभन्दा महँगोमा बेच्न निकालिएको शेयर र विद्युतीय अभिलेख भन्नाले के बुझिन्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clञ-p2",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "प्राइभेट कम्पनीको हकमा सर्वसम्मत सम्झौता भएको छ भने निवेदनसाथ के पेश गर्नुपर्ने व्यवस्था छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec4-sub2-clघ"
+    "query": "कानुनी रूपमा दर्ता नगरी कुनै व्यापारिक फर्म वा संस्थाको नाममा 'कम्पनी' शब्द राखेर व्यवसाय गर्न मिल्छ कि मिल्दैन?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec5-sub5",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कानून बमोजिम पूर्वस्वीकृति लिनुपर्ने कुनै खास व्यवसाय गर्ने कम्पनी दर्ता गर्नुअघि के बुझाउनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec4-sub2-clङ"
+    "query": "दर्ता भइसकेको कम्पनीको कानुनी हैसियत र निरन्तरता कस्तो हुन्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec7-sub1",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "नेपाली नागरिक वा गैरआवासीय नेपाली नागरिक संस्थापक भएमा कम्पनी दर्ताका लागि कुन प्रमाणपत्रको प्रतिलिपि पेश गर्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec4-sub2-clच"
+    "query": "कम्पनी घाटामा गएमा वा ऋण लागेमा शेयरधनीको व्यक्तिगत जिम्मेवारी कतिसम्म सीमित हुन्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec8",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "विदेशी व्यक्ति वा निकाय संस्थापक भएमा नेपालमा लगानी वा व्यवसाय गर्न प्राप्त कुन कागजात पेश गर्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec4-sub2-clछ"
+    "query": "के कुनै दर्ता भएको कम्पनीले आफैँले साझेदारी वा व्यक्तिगत प्राइभेट फर्म स्थापना गर्न पाउँछ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec10-clङ",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "एक व्यक्ति मात्र संस्थापक रहेको कम्पनीको संस्थापनामा तोकिएको नियमावलीको ढाँचा स्वीकार गरेमा कुन कागजात पेश गर्न आवश्यक पर्दैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec4-sub3"
+    "query": "कम्पनी विधिवत दर्ता हुनुभन्दा पहिले नै कम्पनीको नाममा कसैले सापटी लिएमा वा कारोबार गरेमा त्यसको जिम्मा कसले लिनुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec17-sub2",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कुन अवस्थामा कम्पनी संस्थापना भएको मानिन्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec5-sub2"
+    "query": "यदि कम्पनीको प्रबन्धपत्रमा लेखिएको कुनै बुँदा कम्पनी ऐनसँग बाझियो भने के हुन्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec18-sub5",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनी दर्ताको प्रयोजनको लागि कार्यालयले कुन किताब राख्ने व्यवस्था छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec5-sub3"
+    "query": "कम्पनीको सञ्चालक वा पदाधिकारीलाई जोगाउने खालको व्यवस्था नियमावलीमा राखिएर ऐनसँग बाझिएमा सो व्यवस्था मान्य हुन्छ कि हुँदैन?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec20-sub3",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनी संस्थापना भएपछि प्रबन्धपत्र र नियमावलीका कुराहरु कसलाई बन्धनकारी हुन्छन्?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec5-sub4"
+    "query": "सर्वसाधारणका लागि प्रकाशित विवरणपत्रमा लेखिएका कुराहरूको कानुनी जिम्मेवारी कसको हुन्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec24-sub2",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनी दर्ता नगरी कुनै व्यक्तिले फर्मको नाममा 'कम्पनी' शब्द प्रयोग गर्न पाउँछ कि पाउँदैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec5-sub5"
+    "query": "कम्पनीको आधिकारिक कागजपत्रमा हस्ताक्षर गर्दा कम्पनीको नाम नखुलाउने व्यक्तिमाथि कस्तो दायित्व आउँछ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec26-sub3",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "प्रस्तावित कम्पनीको नाम सार्वजनिक हित वा नैतिकताको दृष्टिकोणले अनुपयुक्त देखिएमा कार्यालयले के गर्न सक्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec6-sub1-clख"
+    "query": "समयमा शेयर बाँडफाँड हुन नसकेर लगानीकर्ताको पैसा ब्याजसहित फिर्ता गर्दा कम्पनीको रकम अपुग भए कसले बेहोर्नुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec28-sub4",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "दामासाहीमा परेको वा खारेजीमा परेको कम्पनीको नामसँग मिल्ने नाम कति वर्षसम्म नयाँ कम्पनीको लागि दर्ता गर्न पाइँदैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec6-sub1-clग"
+    "query": "कम्पनीले जारी गरेको डिबेञ्चरलाई पछि शेयरमा रूपान्तरण गर्न कुन अवस्थामा मिल्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec35-sub3",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनी संस्थापना हुन आवश्यक शर्तहरु पूरा नभएमा दर्ता सम्बन्धमा के हुन सक्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec6-sub1-clघ"
+    "query": "धितो लिलाम गरेर उठेको पैसाले डिबेञ्चरवालाको सबै रकम नपुगेमा के डिबेञ्चर ट्रष्टीले आफ्नो सम्पत्तिबाट तिर्नुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec39-sub4",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कार्यालयले कम्पनी दर्ता गर्न इन्कार गरेमा सोको सूचना कति दिनभित्र निवेदकलाई दिनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec6-sub2"
+    "query": "डिबेञ्चरवालाको साँवा र ब्याज असुल गर्न मुद्दा हाल्नुपरेमा डिबेञ्चर ट्रष्टीलाई मुद्दा दायर गर्ने अधिकार हुन्छ कि हुँदैन?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec41-sub2",
+    "query_type": "paraphrased",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनी दर्ता गर्न इन्कार गरेको निर्णयउपर चित्त नबुझ्ने व्यक्तिले कति दिनभित्र अदालतमा उजुर गर्न सक्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec6-sub3"
+    "query": "नयाँ कम्पनी खोल्नको लागि प्रस्तावित नाम स्वीकृत गराउने प्रक्रिया के हो?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec4-sub1",
+    "query_type": "procedural",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "के कम्पनीले व्यक्तिसरह चल अचल सम्पत्ति प्राप्त गर्न, राख्न वा बेचबिखन गर्न सक्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec7-sub2"
+    "query": "नेपाली नागरिक, गैरआवासीय नेपाली वा सङ्गठित संस्था संस्थापक भएर कम्पनी दर्ता गर्दा के कस्ता कागजातहरू बुझाउनुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec4-sub2-clच",
+    "query_type": "procedural",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "के कम्पनीले आफ्नो नामबाट नालिस उजुर गर्न र कम्पनीउपर नालिस लाग्न सक्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec7-sub3"
+    "query": "प्राइभेट कम्पनीलाई पब्लिक कम्पनीमा रूपान्तरण गर्ने निर्णय भएपछि कार्यालयमा निवेदन दिने प्रक्रिया र समयसीमा के हो?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec13-sub2",
+    "query_type": "procedural",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनीको कारोबारको सम्बन्धमा शेयरधनीको दायित्व कतिसम्म सीमित हुन्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec8"
+    "query": "पब्लिक कम्पनीलाई प्राइभेट कम्पनीमा बदल्न प्रबन्धपत्र र नियमावली संशोधन गरेपछि कार्यालयमा कसरी निवेदन दिनुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec14-sub3",
+    "query_type": "procedural",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "पब्लिक कम्पनीमा शेयरधनीहरुको सङ्ख्या अधिकतम कतिसम्म हुन सक्ने व्यवस्था छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec9-sub2"
+    "query": "कम्पनी दर्ता गर्दा बुझाइएको प्रबन्धपत्र वा नियमावलीमा छपाइ वा टाइपको सामान्य गल्ती भेटिएमा कसरी सच्याउन सकिन्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec19-sub4",
+    "query_type": "procedural",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कर्मचारीलाई शेयर बिक्री गर्ने योजना अन्तर्गत शेयर खरिद गरेका तर तत्काल कम्पनीको सेवामा नरहेका कर्मचारीलाई शेयरधनीको रुपमा गणना गरिन्छ कि गरिँदैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec9-sub3"
+    "query": "कम्पनीको नाम परिवर्तन गर्न के कस्तो कानुनी प्रक्रिया पूरा गर्नुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec21-sub3",
+    "query_type": "procedural",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनीले आफ्ना सम्पूर्ण काम कारबाहीहरू कुन नामबाट गर्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec10-clक"
+    "query": "पब्लिक कम्पनीले विवरणपत्र प्रकाशन गर्नुअघि धितोपत्र बोर्डबाट स्वीकृति लिने प्रक्रिया के हो?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec23-sub2",
+    "query_type": "procedural",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "प्राइभेट र पब्लिक कम्पनीले आफ्नो नामको पछाडि कुन शब्द लेख्नुपर्ने व्यवस्था छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec10-clख"
+    "query": "शेयर निष्कासन तथा बाँडफाँड गरिसकेपछि कम्पनीले के कस्ता विवरणहरू कति दिनभित्र कार्यालयमा पठाउनुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec31-sub1",
+    "query_type": "procedural",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "के प्राइभेट कम्पनीले आफ्नो शेयर तथा डिबेन्चर खुलारुपमा बिक्री गर्न पाउँछ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec10-clग"
+    "query": "शेयर प्रमाणपत्र हराएको वा नष्ट भएको भनी निवेदन परेमा कम्पनीले नयाँ प्रतिलिपि जारी गर्ने प्रक्रिया के हो?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec33-sub4",
+    "query_type": "procedural",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "के कम्पनीले कुनै साझेदारी वा प्राइभेट फर्म खोल्न पाउँछ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec10-clङ"
+    "query": "डिबेञ्चर ट्रष्टीले डिबेञ्चरधनीको हितमा काम नगरेमा उसलाई हटाउन कसरी र कहाँ निवेदन दिन सकिन्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec39-sub5",
+    "query_type": "procedural",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "प्रचलित कानूनमा अन्यथा व्यवस्था गरिएकोमा बाहेक पब्लिक कम्पनीको चुक्ता पुँजी कम्तीमा कति हुनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec11-sub1"
+    "query": "शेयर वा डिबेञ्चर धितोबन्धक राखेको कुरा दर्ता किताबमा जनाउन के कस्ता कागजात सहित कहाँ निवेदन दिनुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec42-sub3",
+    "query_type": "procedural",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "यो ऐन प्रारम्भ हुँदाका बखत एक करोड चुक्ता पुँजी नभएका पब्लिक कम्पनीले कहिलेसम्म सो पुँजी कायम गरिसक्नुपर्ने व्यवस्था थियो?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec11-sub2"
+    "query": "खरिदबिक्री भएको शेयर वा डिबेञ्चर आफ्नो नाममा दाखिल खारेज गराउन खरिदकर्ताले के कस्ता कागजात र दस्तुर सहित कहाँ निवेदन दिनुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec43-sub1",
+    "query_type": "procedural",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "प्राइभेट कम्पनी कुन अवस्थामा पब्लिक कम्पनीमा परिणत हुन सक्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec13-sub1-clक"
+    "query": "पब्लिक कम्पनी खोल्न कम्तीमा सात जना संस्थापक चाहिने नियम कुन अवस्थामा लागू हुँदैन?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec3-sub2",
+    "query_type": "exception_conditional",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "प्राइभेट कम्पनी पब्लिक कम्पनीमा परिणत हुन निर्णय भएको कति दिनभित्र कार्यालयसमक्ष निवेदन दिनु पर्नेछ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec13-sub2"
+    "query": "कम्पनीको नामको पछाडि 'प्राइभेट लिमिटेड' वा 'लिमिटेड' लेख्नुपर्ने नियममा कुन प्रकारको कम्पनीलाई छुट छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec10-clख",
+    "query_type": "exception_conditional",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "प्राइभेट कम्पनी पब्लिक कम्पनीमा परिणत भएपछि पुरानो कम्पनीको सम्पत्ति तथा दायित्वहरु कसमा सर्नेछ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec13-sub9"
+    "query": "इमेल वा विद्युतीय माध्यमबाट सूचना लिन मञ्जुर नगर्ने शेयरधनी वा सञ्चालकलाई कम्पनीले कसरी सूचना पठाउनुपर्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec15-sub3",
+    "query_type": "exception_conditional",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कुनै पब्लिक कम्पनीको शेयरधनीको सङ्ख्या सातजनाभन्दा कम भएमा के हुन्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec14-sub1-clक"
+    "query": "नगद बाहेक अन्य माध्यमबाट जारी गरिने शेयरको अधिकतम सीमा सामान्य कम्पनी र स्टार्टअप उद्यमको हकमा कसरी फरक हुन्छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec18-sub3-p2",
+    "query_type": "exception_conditional",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "पब्लिक कम्पनीले दफा ११ बमोजिम आफ्नो चुक्ता पुँजी कायम गर्न नसकेमा कुन कम्पनीमा परिणत हुनुपर्नेछ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec14-sub1-clख"
+    "query": "प्रबन्धपत्र र नियमावलीको सामान्य त्रुटि सच्याउने क्रममा कम्पनी रजिष्ट्रारको कार्यालयले कुन कुरामा परिवर्तन गर्न मिल्दैन?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec19-sub5",
+    "query_type": "exception_conditional",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "पब्लिक कम्पनी प्राइभेट कम्पनीमा परिणत हुनुपर्ने अवस्था आएमा कति महिनाभित्र प्रबन्धपत्र र नियमावली संशोधन गर्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec14-sub2"
+    "query": "झुट्टा विवरण भएको विवरणपत्रका कारण लगानीकर्तालाई नोक्सानी भएमा कुन अवस्थामा सञ्चालकले व्यक्तिगत क्षतिपूर्ति तिर्नु पर्दैन?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec24-sub3",
+    "query_type": "exception_conditional",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनीको सञ्चालक वा शेयरधनीलाई म्याद वा सूचना तामेल गर्न नसकेमा कुन माध्यमबाट जानकारी गराउन सकिनेछ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec15-sub1"
+    "query": "कम्पनीका प्रबन्धपत्र, नियमावली वा वार्षिक हिसाब जस्ता कागजातको प्रतिलिपि माग गर्ने अधिकारमा पब्लिक कम्पनीको हकमा के विशेष अपवाद छ?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec25-sub1",
+    "query_type": "exception_conditional",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "यस ऐनको कार्यान्वयन तथा कम्पनीको प्रशासन गर्ने मुख्य कर्तव्य कसको हुनेछ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec16-sub1"
+    "query": "पब्लिक कम्पनीले शेयर दरखास्तसँगै अङ्कित मूल्यको ५० प्रतिशतभन्दा बढी रकम माग्न नपाउने बन्देज कुन अवस्थामा लागू हुँदैन?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec27-sub3",
+    "query_type": "exception_conditional",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनी संस्थापना हुनुभन्दा अघि गरेको करार कम्पनीका लागि बन्धनकारी हुन्छ कि हुँदैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec17-sub1"
+    "query": "पब्लिक कम्पनीले कुन शर्त पूरा नगरी डिबेञ्चर जारी गरेर रकम उठाउन पाउँदैन?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec34-sub1",
+    "query_type": "exception_conditional",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनी संस्थापना हुनु अगावै कम्पनीको तर्फबाट सापटी लिएमा त्यसको जिम्मेवारी कसले बहन गर्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec17-sub2"
+    "query": "What is the main objective stated in the preamble of the Companies Act, 2063 regarding economic development and company administration?",
+    "relevant_part_in_doc": "company_act_2063-2063-preamble",
+    "query_type": "cross_lingual",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनीको प्रबन्धपत्रमा कम्पनीको अधिकृत र जारी पुँजी बाहेक अरु कुन पुँजीको अङ्क उल्लेख भएको हुनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec18-sub1-clङ"
+    "query": "Under what condition is a single-shareholder company exempt from submitting its own proposed Articles of Association during incorporation?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec4-sub3",
+    "query_type": "cross_lingual",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "संस्थापक वा अन्य कुनै व्यक्तिले कम्पनीबाट कुनै विशेष सहुलियत पाउने भए सो कुरा कहाँ उल्लेख हुनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec18-sub2-clघ"
+    "query": "For how many years is the Office barred from registering a new company with a name identical or confusingly similar to a deregistered or insolvent company?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec6-sub1-clग",
+    "query_type": "cross_lingual",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "प्रबन्धपत्रमा कम्पनीका संस्थापकहरुको के-के विवरण उल्लेख भई सहीछाप परेको हुनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec19-sub1"
+    "query": "What disclaimer must be printed on the cover page of every prospectus regarding the liability of the Securities Board and the Office?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec23-sub8",
+    "query_type": "cross_lingual",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "प्रबन्धपत्रमा प्रत्येक संस्थापकको लागि साक्षीको व्यवस्था कस्तो हुनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec19-sub2"
+    "query": "Under what condition can a private company or a non-publicly-issuing public company issue shares at a premium?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec29-sub1",
+    "query_type": "cross_lingual",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "प्रत्येक संस्थापकले कम्पनीको नियमावलीमा नतोकिएको अवस्थामा कम्तीमा कति कित्ता शेयर खरिद गर्न मञ्जुर गरेको हुनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec19-sub3"
+    "query": "Bideshi company bhannale Nepal ko company ain anusar kasto company lai bujhincha?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch1-sec2-clच",
+    "query_type": "cross_lingual",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनीको साधारण सभा बोलाउने तरिका र सभाको सूचना सम्बन्धी कुराहरु कुन लिखतमा उल्लेख हुनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec20-sub2-clक"
+    "query": "Karmachari lai share bikri garne yojana antargat share kineka karmachari haru lai private company ko shareholder sankhya ma ganana garincha ki garidaina?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch2-sec9-sub3",
+    "query_type": "cross_lingual",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "प्रबन्धपत्र वा नियमावलीमा संशोधन गर्न कम्पनीको साधारण सभाले कस्तो प्रस्ताव पारित गर्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec21-sub1"
+    "query": "Prabandhapatra wa niyamawali sansodhan gareko kati din bhitra company le karyalaya lai jankari dinu parcha ra karyalaya le kati din bhitra abhilekh rakhnu parcha?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec21-sub2",
+    "query_type": "cross_lingual",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "कम्पनीले आफ्नो नाम संशोधन गर्नु परेमा कसको पूर्व स्वीकृति लिनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec21-sub3"
+    "query": "Share wa debenture dakhil kharej ko lagi nibedan pareko kati din bhitra company le darta kitab ma naya shareholder ko naam darta garnu parcha?",
+    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec43-sub2",
+    "query_type": "cross_lingual",
+    "act_slug": "company_act_2063"
   },
   {
-    "query": "पब्लिक कम्पनीले आफ्नो प्रबन्धपत्र र नियमावली कारोवार शुरु गर्ने इजाजत प्राप्त गरेको कति समयभित्र प्रकाशन गर्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec22-sub1"
+    "query": "मुनाफा वितरण नगर्ने कम्पनीको सन्दर्भमा 'सञ्चालन खर्च' भन्नाले कस्ता प्रशासनिक वा शिरोभार खर्चहरूलाई जनाउँछ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch1-sec2-clघ",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "पब्लिक कम्पनीले आफ्नो धितोपत्र सार्वजनिक निष्कासन गर्नु अगावै कुन पत्र प्रकाशन गर्नुपर्नेछ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec23-sub1"
+    "query": "कम्पनी कानुनको प्रयोजनका लागि 'राष्ट्रिय स्तरको दैनिक पत्रिका' मानिन नेपाल प्रेस काउन्सिलको कुन वर्गमा वर्गीकृत भएको हुनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch1-sec2-clच",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "विवरणपत्र प्रकाशन गर्नुअघि कम्पनीका सबै सञ्चालकहरुले सहीछाप गरी स्वीकृतिको लागि कहाँ निवेदन दिनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec23-sub2"
+    "query": "प्राइभेट कम्पनी दर्ता भइसकेपछि शेयरधनीहरूबीच सर्वसम्मत सम्झौता भएमा वा संशोधन गरिएमा कति दिनभित्र कार्यालयमा प्रमाणित प्रति बुझाउनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec4-sub3",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "विवरणपत्रमा लेखिएका कुराहरुको पालना गर्नु कसको दायित्व हुनेछ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec24-sub1"
+    "query": "निर्देशिका लागू हुनुअघि साझेदारी वा प्राइभेट फर्मको नाममा रहेको कम्पनीको शेयर कति समयभित्र योग्य व्यक्ति वा संस्थाको नाममा नामसारी गरिसक्नुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec6-sub2",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "विवरणपत्रमा झुट्टा कुराहरु उल्लेख गरी कसैलाई हानि नोक्सानी हुन गएमा त्यसको क्षतिपूर्ति कसले व्यहोर्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch3-sec24-sub3"
+    "query": "प्राइभेट कम्पनीलाई पब्लिक कम्पनीमा रूपान्तरण गर्न कम्तीमा कति जना शेयरधनी हुन आवश्यक छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec13-sub2-clग",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "ऋणपत्रधनीहरूको हित संरक्षण गर्न कम्पनीले कसलाई नियुक्त गर्नुपर्ने व्यवस्था छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec35-sub1"
+    "query": "प्राइभेटबाट पब्लिक कम्पनीमा परिणत भएको कम्पनीले कारोबार सुरु गर्ने स्वीकृति कति महिनाभित्र कम्पनी रजिष्ट्रारको कार्यालयबाट लिनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec13-sub7",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "ऋणपत्र ट्रस्टीको नियुक्ति र काम, कर्तव्य, अधिकार कुन सम्झौताद्वारा निर्देशित हुन्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec36-sub1"
+    "query": "कम्पनी रजिष्ट्रारको कार्यालयले कुनै कम्पनीलाई नाम परिवर्तन गर्न आदेश दिएमा कति दिनभित्र नाम बदलिसक्नुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec22-sub2",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "साधारण सभाको गणपूरक सङ्ख्या (Quorum) कति हुनुपर्ने व्यवस्था छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch5-sec73-sub2"
+    "query": "कम्पनी रजिष्ट्रारको कार्यालयबाट कम्पनीका लिखतहरूको प्रतिलिपि लिँदा प्रति पृष्ठ कति दस्तुर तोकिएको छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec28-sub2",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "गणपूरक सङ्ख्या नपुगेर साधारण सभा स्थगित भएमा अर्को सभाको लागि कति दिनको म्याद दिनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch5-sec73-sub3"
+    "query": "पब्लिक कम्पनीले नगदबाहेक अन्य सम्पत्ति लिएर शेयर जारी गर्दा सम्पत्तिको मूल्याङ्कन प्रतिवेदन कति अवधिभित्र कार्यालयमा पेश गर्नुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec32-sub2",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "साधारण सभामा भाग लिन शेयरधनी आफै उपस्थित हुन नसकेमा कसलाई पठाउन सक्छन्?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch5-sec71-sub3"
+    "query": "कुनै संगठित संस्थाले अर्को कम्पनीको पूर्ण मताधिकार भएको शेयर किनेको भए कम्पनीले मागेको कति दिनभित्र आफ्ना शेयरधनीहरूको विवरण बुझाउनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec35-sub1",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "के प्रोक्सीले साधारण सभामा मतदान गर्न पाउँछ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch5-sec71-sub2"
+    "query": "शेयरमा रहेको हकसम्बन्धी विवरण शेयर दर्ता किताबमा अभिलेख गरिसकेपछि कम्पनीले कति दिनभित्र कार्यालयमा जानकारी पठाउनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec35-sub3",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "विशेष प्रस्ताव पारित गर्न साधारण सभामा उपस्थित शेयरधनीमध्ये कति प्रतिशतको बहुमत आवश्यक पर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch5-sec74-sub3"
+    "query": "रजिष्ट्रर्ड कार्यालयभन्दा अन्य जिल्लामा साधारण सभा गर्न निवेदन दिएमा कार्यालयले बढीमा कति दिनभित्र स्वीकृति वा अस्वीकृतिको जानकारी दिनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec41-sub6",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "सञ्चालकले कम्पनीसँग कुनै स्वार्थ बाझिने कारोबार गर्न पाउँछ कि पाउँदैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch6-sec93-sub1"
+    "query": "मुनाफा वितरण नगर्ने कम्पनीको साधारण सभामा गणपूरक संख्या पुग्न कूल सदस्यमध्ये कति प्रतिशत उपस्थित हुनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec44-sub6",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "आफ्नो स्वार्थ बाझिएको विषयमा सञ्चालकले सञ्चालक समितिको बैठकमा जानकारी गराउनु पर्छ कि पर्दैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch6-sec92-sub4"
+    "query": "आठ वा सोभन्दा बढी सञ्चालक रहने पब्लिक कम्पनीको सञ्चालक समितिमा कम्तीमा कति जना स्वतन्त्र सञ्चालक नियुक्त हुनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec49-sub2",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "सञ्चालक समितिको अधिकार र कर्तव्यहरू मुख्यतया के-के हुन्?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch6-sec95-sub1"
+    "query": "'स्वतन्त्र सञ्चालक' भन्नाले कस्तो व्यक्तिलाई बुझिन्छ र कुन प्रकारको कम्पनीले मात्र यस्तो सञ्चालक नियुक्त गर्नुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec49-sub1",
+    "query_type": "exact_fact",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "सञ्चालकहरूको पारिश्रमिक र भत्ता कसले निर्धारण गर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch6-sec91-sub1"
+    "query": "नाफा नबाँड्ने कम्पनी खोल्दा वकिललाई तिरेको शुल्क, दर्ता दस्तुर र कागजात तयार गर्दा लागेको सुरुवाती खर्चलाई कुन खर्च मानिन्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch1-sec2-clङ",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "कम्पनी सचिव नियुक्त गर्नुपर्ने अनिवार्य व्यवस्था कति चुक्ता पुँजी भएको कम्पनीलाई लागु हुन्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch21-sec185-sub1"
+    "query": "पब्लिक कम्पनी खोल्नुअघि संस्थापकहरूले आपसमा गरेको सम्झौता पछि दर्ता भएको कम्पनीमाथि पनि बाध्यकारी हुन्छ कि हुँदैन?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec3-sub1",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "लेखा राख्दा दोहोरो लेखा प्रणाली (Double Entry System) अपनाउनु अनिवार्य छ कि छैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch7-sec108-sub2"
+    "query": "विदेशी लगानीकर्ताले सम्बन्धित निकायबाट स्वीकृत भएको भन्दा कम पूँजी राखेर वा उद्देश्य फेरेर नेपालमा कम्पनी दर्ता गर्न पाउँछन्?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec5-sub3",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "कम्पनीको लेखा परीक्षण (Audit) प्रत्येक वर्ष गराउनु पर्ने दायित्व कसको हो?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch8-sec110-sub1"
+    "query": "के कुनै साझेदारी फर्म वा एकल प्राइभेट फर्मको नामबाट नयाँ कम्पनी खोल्न वा अर्को कम्पनीको शेयर किन्न मिल्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec6-sub1",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "स्वैच्छिक खारेजीको निर्णय भएपछि लिक्विडेटर (صفाईकर्ता) को नियुक्ति कसले गर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch10-sec127-sub1"
+    "query": "तोकिएको अवधिभित्र फर्म वा सहकारीले आफ्नो नाममा रहेको कम्पनीको शेयर अरूलाई नामसारी नगरेमा त्यसमा थप शेयर वा लाभांश पाइन्छ कि पाइँदैन?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec6-sub5",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "लिक्विडेटर नियुक्त भएपछि कम्पनीको सञ्चालक समितिको अधिकार के हुन्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch10-sec127-sub4"
+    "query": "कम्पनीको बोर्ड र लेटरप्याडमा आफ्नो ब्रान्ड नाम वा ट्रेडमार्क राख्दा कम्पनीको वास्तविक नाम पनि सँगै लेख्नुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec12-sub2-dup2",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "लिक्विडेटरले आफ्नो काम कारबाहीको प्रगति विवरण कति-कति समयमा पेस गर्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch10-sec131-sub2-clख"
+    "query": "न्यूनतम चुक्ता पूँजी नपुगेर पब्लिकबाट प्राइभेट बनेको कम्पनीले सर्वसाधारणलाई लक्षित गरी शेयर वा डिबेन्चर बिक्री गर्न पाउँछ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec17-sub3",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "कुनै शेयरधनीले कम्पनीको कामकारबाहीबाट आफ्नो हितविपरीत काम भएको लागेमा कहाँ उजुर गर्न सक्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch12-sec139-sub1"
+    "query": "कम्पनीको प्रबन्धपत्र र नियमावली अंग्रेजीमा अनुवाद गरेर कार्यालयमा अभिलेख राखेको भए नेपाली र अंग्रेजीमध्ये कुन प्रति आधिकारिक मानिन्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec19-sub2-dup2",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "अल्पसङ्ख्यक शेयरधनीहरूको हित संरक्षणको लागि अदालतले कस्तो आदेश दिन सक्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch12-sec139-sub3"
+    "query": "पहिले नै दर्ता भइसकेको कम्पनीको नामको अगाडि 'न्यू', 'दि' वा 'श्री' थपेर नयाँ कम्पनी दर्ता गर्न मिल्छ कि मिल्दैन?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec21-sub5-clख",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "कम्पनीले शेयर प्रमाणपत्र जारी गर्दा कति जना सञ्चालकको दस्तखत हुनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec33-sub1"
+    "query": "कम्पनीले आफ्नो नाम फेरेपछि पहिलेको नाममा रहेको अधिकार, कर्तव्य वा दायित्वमा कुनै असर पर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec23-sub6",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "कुनै शेयरधनीले आफ्नो शेयर धितो राख्न (Pledge) पाउँछ कि पाउँदैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec42-sub1"
+    "query": "फरक अधिकार भएको खास वर्गको शेयरधनीको हकअधिकार हेरफेर गर्नुपरेमा कसको साधारण सभा बोलाउनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec30-sub1",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "कम्पनीले जारी गरेको पुँजी (Issued Capital) घटाउन अदालतको स्वीकृति चाहिन्छ कि चाहिँदैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch4-sec57-sub1"
+    "query": "पब्लिक कम्पनीको खुद सम्पत्ति घटेर आर्थिक संकटमा परेमा सञ्चालकले तयार गर्नुपर्ने 'रणनीति' भन्नाले के बुझिन्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec36-sub3",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "साधारण सभा स्थगित भएको खण्डमा पुनः बोलाउँदा नयाँ विषय थप गर्न पाइन्छ कि पाइँदैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch5-sec67-sub2"
+    "query": "साधारण सभामा भोट हाल्न कुनै अर्को कम्पनी वा संगठित संस्थालाई आफ्नो प्रतिनिधि (प्रोक्सी) नियुक्त गरेर पठाउन पाइन्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec43-sub1",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "साधारण सभामा मत दिने अधिकार शेयरधनीको शेयर सङ्ख्याको आधारमा हुन्छ कि व्यक्तिको आधारमा?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch5-sec71-sub1"
+    "query": "समयमै विवरण नबुझाउँदा लाग्ने जरिवाना कम्पनीको आफ्नै कोषबाट तिर्न मिल्छ कि पदाधिकारीले व्यक्तिगत रूपमा व्यहोर्नुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec47-sub1",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "प्रबन्ध सञ्चालक (Managing Director) को नियुक्ति कसले गर्दछ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch6-sec96-sub1"
+    "query": "कम्पनीको नियमावलीमा सञ्चालकको संख्या 'कम्तीमा यति र बढीमा यति' भनेर दायरा तोकेर उल्लेख गर्न पाइन्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec48",
+    "query_type": "paraphrased",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "कम्पनीको कामलाई सहज बनाउन सञ्चालक समितिले उपसमिति (Sub-committee) गठन गर्न सक्छ कि सक्दैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch6-sec95-sub8"
+    "query": "नेपालमा लगानी गर्न चाहने विदेशी संस्थापकले कुन ऐनबमोजिम र कुन सरकारी निकायबाट अनुमति लिनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec5-sub1-clक",
+    "query_type": "procedural",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "कम्पनीले आफ्नो हिसाब किताब (Books of Accounts) कम्तीमा कति वर्षसम्म सुरक्षित राख्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch7-sec109-sub8"
+    "query": "विदेशी व्यक्ति वा कम्पनीले नेपाली कम्पनीको शेयरमा लगानी गर्दा कुन निकायले तोकेको ढाँचामा र के प्रमाण पेश गर्नुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec5-sub2",
+    "query_type": "procedural",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "आर्थिक विवरणमा कम्पनीका सञ्चालकहरू मध्ये कति जनाको हस्ताक्षर हुनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch7-sec109-sub7"
+    "query": "बैंक वा विशेष प्रकृतिको व्यवसाय सञ्चालन गर्न कम्पनी दर्ताको निवेदन दिँदा कुन प्रक्रिया र कागजात पूरा गर्नुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec8",
+    "query_type": "procedural",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "कुनै शेयरधनीले कम्पनीको हिसाबकिताब हेर्न चाहेमा के गर्नुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch7-sec109-sub6"
+    "query": "कम्पनी दर्ताका लागि अख्तियारनामा पाउने व्यक्तिको तर्फबाट निवेदनसाथ कुन परिचय कागजात बुझाउनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec9-sub2",
+    "query_type": "procedural",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "कम्पनीको काम कारबाहीमा जालसाजी वा धोखाघडी भएको शंका लागेमा कार्यालयले के गर्न सक्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch9-sec121-sub2-clक"
+    "query": "सम्पर्कविहीन भएका संस्थापक शेयरधनीलाई घर ठेगानामा पत्राचार गर्दा पनि सम्पर्कमा नआएमा अर्को चरणमा के सार्वजनिक प्रक्रिया अपनाउनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec10ख-sub4",
+    "query_type": "procedural",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "निरीक्षक (Inspector) नियुक्त भएपछि कम्पनीको सञ्चालकले निजलाई सहयोग गर्नुपर्ने दायित्व हुन्छ कि हुँदैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch9-sec123-sub1"
+    "query": "प्राइभेट कम्पनीलाई पब्लिकमा परिणत गर्न कार्यालयमा निवेदन दिँदा निर्णयसम्बन्धी कुन कागजात कति प्रति बुझाउनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec14-clक",
+    "query_type": "procedural",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "निरीक्षकले आफ्नो अनुसन्धान प्रतिवेदन कसलाई बुझाउनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch9-sec124-sub1"
+    "query": "कम्पनीको नाम संशोधन स्वीकृत भएपछि कम्पनी रजिष्ट्रारको कार्यालयले दर्ता किताब र नयाँ प्रमाणपत्रमा के व्यवस्था गर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec23-sub4",
+    "query_type": "procedural",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "स्वैच्छिक खारेजीमा जानु अघि कम्पनीको सञ्चालकहरूले ऋण तिर्न सक्ने क्षमताको घोषणा (Declaration of Solvency) गर्नुपर्छ कि पर्दैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch10-sec126-sub2-clग"
+    "query": "पब्लिक कम्पनीले विवरणपत्र प्रकाशन गर्नुअघि दर्ताका लागि निवेदन दिँदा सञ्चालकले के लिखित उद्घोषण गर्नुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec26",
+    "query_type": "procedural",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "लिक्विडेटर नियुक्त भएपछि कम्पनीको दर्ता खारेज नभएसम्म लिक्विडेटरको पारिश्रमिक कसरी तोकिन्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch10-sec127-sub1"
+    "query": "परामर्श वा अन्य सेवा दिएबापत नगदको सट्टा शेयर जारी गर्नुपरेमा लिखित करारमा के-के कुरा स्पष्ट खुलाउनुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec31-sub2",
+    "query_type": "procedural",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "सञ्चालकहरूको दर्ता किताबमा सञ्चालकको नाम, ठेगाना बाहेक अन्य के कुरा खुलाउनुपर्छ?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch6-sec107-sub2"
+    "query": "चुक्ता पूँजी वृद्धि गरी शेयर अभिलेख गराउँदा विवरण कुन व्यक्तिबाट प्रमाणित गराई पेश गर्नुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec38-sub2-dup2",
+    "query_type": "procedural",
+    "act_slug": "company_nirdesika_2072"
   },
   {
-    "query": "सञ्चालकले अन्य कुनै कम्पनीको सञ्चालक वा पदाधिकारी भएमा सोको जानकारी आफ्नो कम्पनीलाई दिनुपर्छ कि पर्दैन?",
-    "relevant_part_in_doc": "company_act_2063-2063-ch6-sec92-sub1-clग"
+    "query": "पब्लिक कम्पनीले रजिष्ट्रर्ड कार्यालय भएको र जोडिएको बाहेक अन्य जिल्लामा साधारण सभा गर्न चाहेमा कार्यालयमा दिने निवेदनमा के-के खुलाएर पेश गर्नुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec41-sub5",
+    "query_type": "procedural",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "एक जना स्वतन्त्र सञ्चालक नियुक्त गर्न सञ्चालक समितिले साधारण सभामा कति गुणा बढी व्यक्तिहरूको नाम र के विवरण प्रस्ताव गर्नुपर्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec49-sub4",
+    "query_type": "procedural",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "कम्पनीका प्रमुख कानुनी लिखत वकिल वा नोटरी पब्लिकबाट प्रमाणित गर्न सकिए पनि शेयर बिक्री लिखतको हकमा के विशेष शर्त लागू हुन्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec4-sub4",
+    "query_type": "exception_conditional",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "एउटा कम्पनी अर्को कम्पनीको संस्थापक बन्न पाउने भए तापनि शेयर खरिदको सीमासम्बन्धी के प्रतिबन्ध वा शर्त रहेको छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec7",
+    "query_type": "exception_conditional",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "कम्पनी दर्ताको निवेदन र प्रबन्धपत्रमा संस्थापक आफैले सहीछाप गर्नुपर्ने भए तापनि दर्ताको कामका लागि अख्तियारनामा दिन र विदेशी कम्पनी संस्थापक हुँदा के अपवाद छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec9-sub1",
+    "query_type": "exception_conditional",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "प्राइभेट कम्पनीलाई पब्लिकमा परिणत गर्न कम्तीमा एक करोड चुक्ता पूँजी हुनुपर्ने भए पनि कुनै खास किसिमको कम्पनीको हकमा के विशेष शर्त लागू हुन्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec13-sub2-clक",
+    "query_type": "exception_conditional",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "एघार जनाभन्दा बढी संस्थापक भएमा प्रत्येक पृष्ठको अन्त्यमा प्रथम सञ्चालकले मात्र सही गरे पर्याप्त हुने भए पनि अन्तिम पृष्ठको हकमा के अनिवार्य शर्त छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec19-sub2",
+    "query_type": "exception_conditional",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "हाल कायम नरहेको कम्पनीको नाम पाँच वर्षसम्म अरूले राख्न नपाउने भए पनि गाभिएको कम्पनीको नाम ग्रहण गर्ने सम्बन्धमा के अपवाद छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec20-sub2-dup2",
+    "query_type": "exception_conditional",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "प्रबन्धपत्र वा नियमावली संशोधन गर्दा तीन महले कागज बुझाउनुपर्ने नियम कुन अवस्थामा लागू हुँदैन?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec25-clग",
+    "query_type": "exception_conditional",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "कर्मचारी शेयर योजनाअन्तर्गत किनिएको शेयर अरूलाई हस्तान्तरण गर्दा सञ्चालक समितिको स्वीकृति चाहिने नियममा के अपवाद रहेको छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec24-sub2",
+    "query_type": "exception_conditional",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "अग्राधिकार शेयरमा लाभांश वितरण गर्न पाइने भए तापनि कम्पनीले खुद मुनाफा आर्जन गर्न नसकेको आर्थिक वर्षमा के प्रतिबन्ध लागू हुन्छ?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec40-sub1",
+    "query_type": "exception_conditional",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "What mandatory details must a company display on its signboard, letterhead, and official transaction documents under the Company Directive?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec12-sub2",
+    "query_type": "cross_lingual",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "How many times must an unserved notice be published or broadcast, and does combining a national daily newspaper with radio or television fulfill the requirement?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec18-sub2",
+    "query_type": "cross_lingual",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "Even though a private company does not need business commencement approval from the Office of the Company Registrar, when must it still obtain prior regulatory approval before starting operations?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec39-sub2",
+    "query_type": "cross_lingual",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "What relaxation is provided to listed companies regarding the financial statements and reports to be sent to shareholders with the AGM notice?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec42-sub2",
+    "query_type": "cross_lingual",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "Can a company's board of directors correct errors in documents already submitted to the Office of the Company Registrar, and what is treated as the filing date of the corrected document?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec47क",
+    "query_type": "cross_lingual",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "Company ko prastabit naam swikrit bhayeko kati mahina bhitra darta ko lagi kagajat pesh nagarema Registrar le naam radda garna sakchha?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec21-sub2",
+    "query_type": "cross_lingual",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "Euta public company le sthapana gareko arko public company ko sadharan sabha ma kamtima 3 jana sharedhani upasthit hunu aniwarya hunchha ki hudaina ra kati pratishat share pratinidhitwa chahinchha?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec44-sub4",
+    "query_type": "cross_lingual",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "Public company ko sanchalak wa padadhikari ko najik ko natedar OCR wa SEBON ma kun taha ma karyarat bhayema pratibedan ma khulaunu parchha?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec45-sub1",
+    "query_type": "cross_lingual",
+    "act_slug": "company_nirdesika_2072"
+  },
+  {
+    "query": "Kunai company le arko public company ko share ma lagani gareko bhaye tyasto laganikarta company ko karmachari wa sallahakar swotantra sanchalak huna yogya hunchhan ki hudainan?",
+    "relevant_part_in_doc": "company_nirdesika_2072-2072-ch2-sec49-sub7",
+    "query_type": "cross_lingual",
+    "act_slug": "company_nirdesika_2072"
   }
 ]

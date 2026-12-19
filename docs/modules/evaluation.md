@@ -6,7 +6,7 @@ This module benchmarks retrieval accuracy across embedding/reranking strategies 
 
 ## 1. Retrieval Benchmark (`evaluate_bge_m3.py`)
 
-**Purpose**: Computes Information Retrieval metrics (**MRR**, **NDCG**, **Recall**, **Precision**, **MAP**, **HitRate**) at `K_VALUES = [1, 3, 5, 7, 10]` for **Dense**, **Sparse**, **Hybrid** (`HYBRID_DENSE_WEIGHT=1.0`, `HYBRID_SPARSE_WEIGHT=0.3`), and optional **Reranker** (`BAAI/bge-reranker-v2-m3`, top `RERANKER_TOP_N=100` from Hybrid) retrieval via `evaluate_retrieval()` and `compute_all_metrics()`.
+**Purpose**: Computes Information Retrieval metrics (**Recall@K** at `K_VALUES = [1, 3, 5, 10]`, plus **MRR@K** and **NDCG@K** at `max(K_VALUES)`, default `K=10`) for **Dense**, **Sparse**, **Hybrid** (`HYBRID_DENSE_WEIGHT=1.0`, `HYBRID_SPARSE_WEIGHT=0.3`), and optional **Reranker** (`BAAI/bge-reranker-v2-m3`, top `RERANKER_TOP_N=100` from Hybrid) retrieval via `evaluate_retrieval()` and `compute_all_metrics()`. `Recall@1` is reported once and serves as Top-1 Accuracy.
 
 **Workflow**:
 1. **Loads Data (`load_data`)**: Discovers `*_dataset.json` Act corpora via `resolve_corpus_paths()` (defaulting to `Settings.EXTRACTED_JSONS_DIR`) and loads `src/evaluation/gold_dataset.json`, validating that every `relevant_part_in_doc` Provision ID exists in the corpus without mutating the gold file.
@@ -16,7 +16,7 @@ This module benchmarks retrieval accuracy across embedding/reranking strategies 
    - **Sparse** lexical overlap (`compute_lexical_score` over `lexical_weights`).
    - **Hybrid** weighted sum (`1.0 * dense + 0.3 * sparse`).
    - **Reranker** [Optional]: Scores the top-N Hybrid candidates (`--top-n`, default `100`) using `BAAI/bge-reranker-v2-m3` unless `--skip-reranker` / `--no-rerank` is passed.
-4. **Output & Baseline Deltas**: Prints K-indexed metric tables (plus signed deltas if `--baseline` is supplied) and writes `timestamp`, `config`, `results`, and optional `delta_vs_baseline` to `src/evaluation/evaluation_results.json` (or `--output`).
+4. **Output & Baseline Deltas**: Prints a compact summary metric table (plus signed deltas if `--baseline` is supplied) with `Recall@1 (Top-1)`, `Recall@3`, `Recall@5`, `Recall@10`, `MRR@10`, and `NDCG@10`, and writes `timestamp`, `config`, `results`, and optional `delta_vs_baseline` to `src/evaluation/evaluation_results.json` (or `--output`).
 
 **CLI Usage & Flags**:
 ```bash
@@ -52,7 +52,7 @@ python -m src.evaluation.evaluate_legal_qa
 
 ## 3. Chart Generation (`plot_results.py`)
 
-Reads `src/evaluation/evaluation_results.json` and generates grouped bar charts (`mrr_comparison.png`, `ndcg_comparison.png`, `recall_comparison.png`, `hitrate_comparison.png`) in `src/evaluation/charts/` comparing all evaluated methods across `k_values`.
+Reads `src/evaluation/evaluation_results.json` and generates charts in `src/evaluation/charts/` comparing all evaluated methods: a grouped bar chart for `Recall@K` (`recall_comparison.png`, labeling `K=1` as Top-1 Accuracy) and single-cutoff comparison bar charts at `max(k_values)` (default `K=10`) for `MRR` and `NDCG` (`mrr_comparison.png`, `ndcg_comparison.png`).
 
 ```bash
 python -m src.evaluation.plot_results
@@ -64,12 +64,11 @@ python -m src.evaluation.plot_results
 
 When reviewing `evaluation_results.json`, the retrieval metrics measure:
 
-- **MRR (Mean Reciprocal Rank)**: Evaluates how high the *first* relevant Provision appears in the search results (`1.0` means the target Provision is always rank #1).
-- **NDCG (Normalized Discounted Cumulative Gain)**: Evaluates overall ranking quality, penalizing relevant Provisions placed lower in the top-K list.
-- **Recall**: Percentage of all relevant Provisions successfully retrieved in the top K results.
-- **Precision**: Fraction of the top K retrieved results that are relevant.
-- **MAP (Mean Average Precision)**: Mean precision across relevant positions within the top K results.
-- **HitRate**: Binary indicator of whether *at least one* relevant Provision appears in the top K results (`1` = Yes, `0` = No).
+- **MRR@10 (Mean Reciprocal Rank)**: Evaluates how high the *first* relevant Provision appears in the top-10 search results (`1.0` means the target Provision is always rank #1).
+- **NDCG@10 (Normalized Discounted Cumulative Gain)**: Evaluates overall top-10 ranking quality, penalizing relevant Provisions placed lower in the list. Ready for graded/multi-gold relevance if `gold_dataset.json` is expanded beyond single-gold binary labels.
+- **Recall@K (`K=1, 3, 5, 10`)**: Fraction of relevant Provisions retrieved in the top K results. For single-gold evaluation, `Recall@1` is identical to **Top-1 Accuracy**.
+
+> **Removed for single-gold binary evaluation**: `HitRate@K` (identical to `Recall@K`), `MAP@K` (identical to `MRR@K`), `Precision@K` (capped at `1/K`), `K=7` (redundant intermediate cutoff), and duplicate `@1` ranking metrics.
 
 ---
 

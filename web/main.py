@@ -40,7 +40,7 @@ async def lifespan(app: FastAPI):
     active_settings = get_settings()
     print(f"Initializing RAG pipeline (embedder={resolve_embedding_model_name()})...")
 
-    embedder = LegalChunkEmbedder(device="cpu", show_progress=False)
+    embedder = LegalChunkEmbedder(show_progress=False)
     vector_store = QdrantVectorStore(url=active_settings.QDRANT_URL)
     llm_client = create_llm_client()
 
@@ -80,7 +80,10 @@ async def lifespan(app: FastAPI):
         legal_agent = None
 
 
-app = FastAPI(title="Nepali Legal RAG API", lifespan=lifespan)
+app = FastAPI(
+    title="BizGuide: A Knowledge-Driven Business Registration Navigation and Agentic Platform Using RAG and LLM",
+    lifespan=lifespan,
+)
 
 # Setup templates & static assets
 templates_dir = os.path.join(os.path.dirname(__file__), "templates")

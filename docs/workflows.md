@@ -1,6 +1,6 @@
 # Workflows & Data Flow
 
-This document outlines the four end-to-end pipelines of the **Nepali Legal RAG (`Bizzguide`)** system and how data flows from raw PDF **Acts** to grounded answers, **Citations**, and **Procedures**.
+This document outlines the four end-to-end pipelines of **BizGuide: A Knowledge-Driven Business Registration Navigation and Agentic Platform Using RAG and LLM** and how data flows from raw PDF **Acts** to grounded answers, **Citations**, and **Procedures**.
 
 ---
 
@@ -51,7 +51,7 @@ This document outlines the four end-to-end pipelines of the **Nepali Legal RAG (
    - `RAGPipeline` trims context to `MAX_CONTEXT_TOKENS` (default `3500`), caps siblings via `MAX_SIBLINGS_PER_SECTION`, and filters low-scoring hits via `MIN_RELEVANCE_SCORE`.
    - `StandardLLMClient` (and `FallbackLLMClient` when `LLM_FALLBACKS` is configured) streams tokens from any OpenAI-compatible `POST <LLM_BASE_URL>/chat/completions` endpoint with `LLM_TIMEOUT_SECONDS` and rate-limit exponential backoff.
 4. **Deterministic Verification (`src/rag/verifier.py`)**: `VerificationLayer` checks **Provision** temporal status (`status != "active"`), verifies **Section** and **Act** grounding, and attaches deduplicated **Citations** (`Act, Section/Subsection`) filtered to only the **Provisions** actually cited in the answer.
-5. **Persistence & Bizzguide Web UI (`src/agent/session_store.py`, `web/main.py`)**:
+5. **Persistence & BizGuide Web UI (`src/agent/session_store.py`, `web/main.py`)**:
    - Turns, **Citations**, thinking steps, and active **Procedure** state are persisted as **Conversations** in `SQLiteSessionStore` (`data/chat_history.db`).
    - `web/main.py` streams SSE events (`step`, `token`, `final`, `error`) via `POST /query/stream` and exposes `/conversations` CRUD endpoints to the modular Web UI (`web/templates/`, `web/static/`), rendering live thinking steps, **Procedure** progress cards, clickable **Citation** chips, the two-tab **Citations & Procedure Inspector** drawer, a date-grouped **Conversation** sidebar with search filter, inline rename, `<dialog>` delete confirmation, and Dark/Light themes.
 

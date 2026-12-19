@@ -6,7 +6,7 @@ This module provides the command-line entry points (`python -m src.cli.<module>`
 
 ## 1. `menu.py`
 
-**Purpose**: Interactive numbered launcher (`run_menu()`, `build_menu_items()`) for all Nepali Legal RAG operations.
+**Purpose**: Interactive numbered launcher (`run_menu()`, `build_menu_items()`) for all BizGuide operations.
 
 **Menu Actions**:
 1. Extract text from PDFs (Surya OCR) → `src.cli.pdf_extractor`
