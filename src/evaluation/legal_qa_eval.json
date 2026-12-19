@@ -778,5 +778,18 @@
     "expected_clauses": [],
     "expected_insufficient": true,
     "notes": "संलग्न कम्पनी निर्देशिका, २०७२ को दफा ५ मा केवल पुरानो विदेशी लगानी तथा प्रविधि हस्तान्तरण ऐन, २०४९ को उदाहरण उल्लेख छ। विदेशी लगानी तथा प्रविधि हस्तान्तरण ऐन, २०७५ र हालको न्यूनतम विदेशी लगानी सीमा वा सूचना प्रविधि क्षेत्रको छुट यस निर्देशिकामा समावेश नभएकाले अस्वीकार (abstain) गर्नुपर्छ।"
+  },
+  {
+    "id": "act_vs_dir_sec4_unanimous_agreement",
+    "category": "act_vs_directive",
+    "query": "प्राइभेट कम्पनीको सर्वसम्मत सम्झौता सम्बन्धमा कम्पनी ऐन, २०६३ को दफा ४ (Statutory) र कम्पनी निर्देशिका, २०७२ को दफा ४ (Administrative) बीचको व्यवस्था र अधिकारको श्रेणी के छ?",
+    "expected_act_slug": "company_act_2063",
+    "expected_section": 4,
+    "expected_sections": [4],
+    "expected_subsections": [1],
+    "forbidden_subsections": [],
+    "expected_clauses": [],
+    "expected_insufficient": false,
+    "notes": "Tests Act (Tier 2 Statutory) vs. Directive (Tier 5 Administrative) comparison."
   }
 ]
