@@ -5,6 +5,8 @@ __pycache__
 .ai/*
 .claude/*
 .gemini/*
+reports/*
+docs/reports/
 
 
 # Virtual environment
