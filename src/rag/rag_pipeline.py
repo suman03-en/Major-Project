@@ -1158,9 +1158,10 @@ class RAGPipeline:
                     response, chunks=chunks, llm_client=audit_llm
                 )
                 if claim_notice:
+                    sep = "\n" if verification.warnings else "\n\n"
                     verification.warnings.append(claim_notice)
                     verification.is_valid = False
-                    verification.answer = f"{verification.answer.rstrip()}\n\n{claim_notice}"
+                    verification.answer = f"{verification.answer.rstrip()}{sep}- {claim_notice}"
 
         return {
             "answer": verification.answer,
