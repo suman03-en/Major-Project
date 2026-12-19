@@ -10,15 +10,20 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
+from collections.abc import Sequence
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from src.rag.rag_pipeline import RAGPipeline
 from src.rag.verifier import VerificationLayer
 
 EVAL_PATH = os.path.join(os.path.dirname(__file__), "legal_qa_eval.json")
+DEFAULT_OUTPUT_PATH = os.path.join(os.path.dirname(__file__), "legal_qa_results.json")
 
 _TEN_FIELDS: tuple[str, ...] = (
     "Requirement",
@@ -246,8 +251,29 @@ def summarize_eval_results(results: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def main() -> None:
-    with open(EVAL_PATH, "r", encoding="utf-8") as fh:
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Run end-to-end Legal QA evaluation and save results to JSON.",
+    )
+    parser.add_argument(
+        "--eval-path",
+        default=EVAL_PATH,
+        help="Path to Legal QA evaluation cases JSON (defaults to src/evaluation/legal_qa_eval.json).",
+    )
+    parser.add_argument(
+        "--output",
+        default=DEFAULT_OUTPUT_PATH,
+        help="Path to write JSON evaluation report (defaults to src/evaluation/legal_qa_results.json).",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> dict[str, Any]:
+    args = build_arg_parser().parse_args(argv)
+    eval_path = Path(args.eval_path)
+    output_path = Path(args.output)
+
+    with open(eval_path, "r", encoding="utf-8") as fh:
         cases = json.load(fh)
 
     rag = RAGPipeline()
@@ -272,9 +298,21 @@ def main() -> None:
         )
 
     summary = summarize_eval_results(results)
+    payload: dict[str, Any] = {
+        "timestamp": datetime.now().isoformat(),
+        "eval_path": str(eval_path),
+        "summary": summary,
+        "results": results,
+    }
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(output_path, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=2, ensure_ascii=False)
+
     print("\nRetrieval Metrics:", summary["retrieval"])
     print("Generation & Verification Metrics:", summary["generation"])
     print(f"Summary: {summary['passed']}/{summary['total']} cases passed.")
+    print(f"Results saved to: {output_path}")
+    return payload
 
 
 if __name__ == "__main__":

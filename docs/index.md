@@ -1,6 +1,6 @@
-# Nepali Legal RAG Pipeline
+# BizGuide Documentation
 
-Welcome to the documentation for the **Nepali Legal RAG (`Bizzguide`)** system. This project processes Nepali legal **Acts** (specifically in the business registration and corporate law domain), structures statutory **Provisions** hierarchically, and powers a grounded, multi-turn conversational legal assistant backed by Hybrid Vector Search, a Neo4j Procedural Knowledge Graph, and deterministic verification.
+Welcome to the documentation for **BizGuide: A Knowledge-Driven Business Registration Navigation and Agentic Platform Using RAG and LLM**. This project processes Nepali legal **Acts** (specifically in the business registration and corporate law domain), structures statutory **Provisions** hierarchically, and powers a grounded, multi-turn conversational legal assistant backed by Hybrid Vector Search, a Neo4j Procedural Knowledge Graph, and deterministic verification.
 
 ## Overview
 
@@ -11,7 +11,7 @@ The system handles Nepali legal texts in Devanagari, Romanized Nepali, and Engli
 2. **Context-Aware Hybrid Search**: Embeds **Provisions** with `BAAI/bge-m3` (1024-dim Dense + Sparse lexical weights, or a custom `EMBEDDING_MODEL` checkpoint) in **Qdrant** (`nepali_legal_chunks`) with RRF fusion, optional `BAAI/bge-reranker-v2-m3` reranking, and exact **Section** lookup (`fetch_section`).
 3. **Procedural Knowledge Graph**: Uses **Neo4j** to store administrative **Procedures** (`Process → Step` linking required documents, offices, fees, durations, and source Provisions) matched with Nepali stem/prefix overlap.
 4. **Query Transformation & Agentic Retrieval**: Pluggable `QueryTransformer` (**Query Shapes**: `SIMPLE`, `BROAD`, `MULTI_PART`) with a `QueryTypeClassifier` seam for future mBERT integration, paired with bounded `IterativeRetriever` (`AGENT_MAX_LOOPS`, `AGENT_MAX_PROVISIONS`) and deterministic `VerificationLayer` **Citation** grounding.
-5. **Bizzguide Web UI & Persistent Conversations**: FastAPI SSE streaming UI (`web/`) backed by `SQLiteSessionStore` (`data/chat_history.db`), featuring date-grouped **Conversations** with search filter, inline rename, `<dialog>` delete confirmation, Dark/Light themes, live thinking steps, **Procedure** progress cards, clickable **Citation** chips, and a two-tab **Citations & Procedure Inspector** drawer.
+5. **BizGuide Web UI & Persistent Conversations**: FastAPI SSE streaming UI (`web/`) backed by `SQLiteSessionStore` (`data/chat_history.db`), featuring date-grouped **Conversations** with search filter, inline rename, `<dialog>` delete confirmation, Dark/Light themes, live thinking steps, **Procedure** progress cards, clickable **Citation** chips, and a two-tab **Citations & Procedure Inspector** drawer.
 
 ### Tech Stack
 - **OCR Engine**: PyMuPDF 3-way page router + **300 DPI Surya OCR** (GPU-accelerated via optional `--profile gpu`)
@@ -39,3 +39,4 @@ The system handles Nepali legal texts in Devanagari, Romanized Nepali, and Engli
    - [ADR 0003](adr/0003-two-stage-ocr-text-and-provision-schema.md): Two-Stage OCR Text Intermediate and Self-Contained Provision Schema.
    - [ADR 0004](adr/0004-bge-m3-joint-contrastive-finetuning.md): Joint Dense and Sparse Contrastive Fine-Tuning for BGE-M3.
    - [ADR 0005](adr/0005-llm-front-matter-metadata-extraction.md): LLM Front-Matter Metadata Extraction with Cached Sidecar.
+   - [ADR 0006](adr/0006-parent-section-grounding-and-authority-hierarchy.md): Parent-Section Grounding, Authority Hierarchy, and 10-Field Structured Answers.

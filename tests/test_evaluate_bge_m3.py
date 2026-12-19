@@ -1,5 +1,6 @@
 import io
 import json
+import math
 import os
 import tempfile
 import unittest
@@ -11,6 +12,8 @@ from unittest.mock import patch
 from src.config import get_settings
 from src.embedding.embedder import LegalChunkEmbedder
 from src.evaluation.evaluate_bge_m3 import (
+    K_VALUES,
+    compute_all_metrics,
     compute_baseline_deltas,
     detect_device,
     evaluate_retrieval,
@@ -128,13 +131,19 @@ class TestEvaluateBgeM3(unittest.TestCase):
             encoder,
             k_values=[1, 3],
         )
+        expected_metric_keys = {"Recall@1", "Recall@3", "MRR@3", "NDCG@3"}
         self.assertEqual(set(results_no_rerank.keys()), {"dense", "sparse", "hybrid"})
-        self.assertAlmostEqual(results_no_rerank["dense"]["MRR@1"], 0.5)
-        self.assertAlmostEqual(results_no_rerank["dense"]["MRR@3"], 0.75)
+        for method_metrics in results_no_rerank.values():
+            self.assertEqual(set(method_metrics.keys()), expected_metric_keys)
+        self.assertAlmostEqual(results_no_rerank["dense"]["Recall@1"], 0.5)
         self.assertAlmostEqual(results_no_rerank["dense"]["Recall@3"], 1.0)
-        self.assertAlmostEqual(results_no_rerank["sparse"]["MRR@1"], 0.0)
+        self.assertAlmostEqual(results_no_rerank["dense"]["MRR@3"], 0.75)
+        self.assertAlmostEqual(results_no_rerank["dense"]["NDCG@3"], round((1.0 + 1.0 / math.log2(3)) / 2, 6))
+        self.assertAlmostEqual(results_no_rerank["sparse"]["Recall@1"], 0.0)
+        self.assertAlmostEqual(results_no_rerank["sparse"]["Recall@3"], 1.0)
         self.assertAlmostEqual(results_no_rerank["sparse"]["MRR@3"], 0.5)
-        self.assertAlmostEqual(results_no_rerank["hybrid"]["MRR@1"], 0.5)
+        self.assertAlmostEqual(results_no_rerank["hybrid"]["Recall@1"], 0.5)
+        self.assertAlmostEqual(results_no_rerank["hybrid"]["Recall@3"], 1.0)
         self.assertAlmostEqual(results_no_rerank["hybrid"]["MRR@3"], 0.75)
 
         # With reranker (top_n=2 limits candidate list passed to reranker)
@@ -160,8 +169,10 @@ class TestEvaluateBgeM3(unittest.TestCase):
             reranker_top_n=2,
         )
         self.assertIn("reranker", results_with_rerank)
-        self.assertAlmostEqual(results_with_rerank["reranker"]["MRR@1"], 1.0)
+        self.assertEqual(set(results_with_rerank["reranker"].keys()), expected_metric_keys)
         self.assertAlmostEqual(results_with_rerank["reranker"]["Recall@1"], 1.0)
+        self.assertAlmostEqual(results_with_rerank["reranker"]["MRR@3"], 1.0)
+        self.assertAlmostEqual(results_with_rerank["reranker"]["NDCG@3"], 1.0)
         self.assertEqual(
             seen_candidates,
             [("query_0", ["doc_1", "doc_2"]), ("query_1", ["doc_2", "doc_3"])],
@@ -268,9 +279,18 @@ class TestEvaluateBgeM3(unittest.TestCase):
             self.assertEqual(saved["config"]["reranker_top_n"], 50)
             self.assertFalse(saved["config"]["use_enriched_text"])
             self.assertEqual(set(saved["results"].keys()), {"dense", "sparse", "hybrid"})
+            self.assertEqual(saved["config"]["k_values"], [1, 3, 5, 10])
+            self.assertEqual(
+                set(saved["results"]["dense"].keys()),
+                {"Recall@1", "Recall@3", "Recall@5", "Recall@10", "MRR@10", "NDCG@10"},
+            )
             self.assertAlmostEqual(saved["delta_vs_baseline"]["dense"]["MRR@10"], 0.6)
             self.assertAlmostEqual(saved["delta_vs_baseline"]["hybrid"]["Recall@10"], 0.4)
-            self.assertIn("DELTA VS BASELINE", stdout_buf.getvalue().upper())
+            printed = stdout_buf.getvalue()
+            self.assertIn("DELTA VS BASELINE", printed.upper())
+            self.assertIn("Recall@1 (Top-1)", printed)
+            for removed in ("HitRate", "MAP@", "Precision@"):
+                self.assertNotIn(removed, printed)
 
             # Explicit --model overrides Settings.EMBEDDING_MODEL
             output_override = tmp_path / "override_report.json"
@@ -297,10 +317,11 @@ class TestEvaluateBgeM3(unittest.TestCase):
 
             # Unit test compute_baseline_deltas directly including reranker
             deltas = compute_baseline_deltas(
-                {"reranker": {"MRR@1": 0.75}},
-                {"reranker": {"MRR@1": 0.50}},
+                {"reranker": {"MRR@10": 0.75, "NDCG@10": 0.80}},
+                {"reranker": {"MRR@10": 0.50, "NDCG@10": 0.60}},
             )
-            self.assertEqual(deltas["reranker"]["MRR@1"], 0.25)
+            self.assertEqual(deltas["reranker"]["MRR@10"], 0.25)
+            self.assertEqual(deltas["reranker"]["NDCG@10"], 0.20)
 
     def test_detect_device_handles_total_memory_and_total_mem_attributes(self) -> None:
         with (
@@ -409,6 +430,34 @@ class TestEvaluateBgeM3(unittest.TestCase):
             bad_schema_baseline.write_text(json.dumps({"results": []}), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Malformed baseline report"):
                 load_baseline_results(bad_schema_baseline)
+
+    def test_compute_all_metrics_schema_and_edge_cases(self) -> None:
+        self.assertEqual(K_VALUES, [1, 3, 5, 10])
+
+        # Invalid k_values raise ValueError
+        for bad_k in ([], [0], [-1, 5]):
+            with self.assertRaisesRegex(ValueError, "k_values"):
+                compute_all_metrics({}, {}, bad_k)
+
+        # Unsorted / duplicate k_values are normalized cleanly and return zeros with no matched queries
+        empty_metrics = compute_all_metrics({"q0": {"d1": 1.0}}, {}, [10, 1, 5, 1, 3])
+        self.assertEqual(
+            list(empty_metrics.keys()),
+            ["Recall@1", "Recall@3", "Recall@5", "Recall@10", "MRR@10", "NDCG@10"],
+        )
+        self.assertTrue(all(v == 0.0 for v in empty_metrics.values()))
+
+        # Graded relevance & multi-gold: NDCG and Recall work, removed metrics stay absent
+        run = {"q0": {"d1": 0.9, "d2": 0.8, "d3": 0.1}}
+        qrels = {"q0": {"d1": 1, "d2": 2}}
+        graded = compute_all_metrics(run, qrels, [1, 3])
+        self.assertEqual(set(graded.keys()), {"Recall@1", "Recall@3", "MRR@3", "NDCG@3"})
+        expected_dcg = (2**1 - 1) / math.log2(2) + (2**2 - 1) / math.log2(3)
+        expected_idcg = (2**2 - 1) / math.log2(2) + (2**1 - 1) / math.log2(3)
+        self.assertAlmostEqual(graded["Recall@1"], 0.5)
+        self.assertAlmostEqual(graded["Recall@3"], 1.0)
+        self.assertAlmostEqual(graded["MRR@3"], 1.0)
+        self.assertAlmostEqual(graded["NDCG@3"], round(expected_dcg / expected_idcg, 6))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,22 @@
+# Opt-in GPU override for running the FastAPI `rag` service with CUDA reranking.
+# Default `compose.yaml` remains CPU-only for teammates without an NVIDIA GPU.
+#
+# Usage (from project root):
+#   docker compose -f compose.yaml -f compose.gpu.yaml up -d --build
+#   docker compose -f compose.yaml -f compose.gpu.yaml exec rag uvicorn web.main:app --host 0.0.0.0 --port 8000
+
+services:
+  rag:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    environment:
+      - ENABLE_RERANK=${ENABLE_RERANK_GPU:-true}
+      - TORCH_CUDA_ALLOC_CONF=expandable_segments:True
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

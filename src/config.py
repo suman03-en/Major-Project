@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     OLLAMA_HOST: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen2.5:3b"
     EMBEDDING_MODEL: str = "BAAI/bge-m3"
-    ENABLE_RERANK: bool = True
+    ENABLE_RERANK: bool = False
     ENABLE_CLAIM_VERIFICATION: bool = True
     USE_GRAPH: bool = False
     ENABLE_QUERY_TRANSFORM: bool = True
