@@ -1244,7 +1244,8 @@ class VerificationLayer:
 
         verified_answer = answer
         if warnings:
-            verified_answer = f"{answer.rstrip()}\n\n" + "\n".join(warnings)
+            bullets = "\n".join(f"- {w}" for w in warnings)
+            verified_answer = f"{answer.rstrip()}\n\n{bullets}"
 
         return VerificationResult(
             answer=verified_answer,
