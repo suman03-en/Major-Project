@@ -879,6 +879,50 @@ class TestVerificationLayerRetrievalGrounding(unittest.TestCase):
         self.assertEqual(len(notice_lines), 1)
         self.assertNotIn("दफा 2", notice_lines[0])
 
+    def test_verbatim_section_summary_grounds_present_markers_only(self) -> None:
+        summary_chunk = [
+            {
+                "chunk_id": "company_act_2063-2063-ch2-sec4-summary",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "type": "section_summary",
+                "authority_tier": 2,
+                "requirement_category": "Statutory",
+                "hierarchy": {"sec": 4},
+                "status": "active",
+                "text": (
+                    "4. कम्पनी संस्थापनाको लागि निवेदन दिनु पर्ने\n"
+                    "(1) प्रस्तावित नाम स्वीकृतिको लागि निवेदन दिनु पर्नेछ।\n"
+                    "(2) देहायका कागजात विद्युतीय माध्यमबाट अपलोड गर्नु पर्नेछ:-\n"
+                    "(2)(क) प्रस्तावित कम्पनीको प्रबन्धपत्र,\n"
+                    "(2)(ख) प्रस्तावित कम्पनीको नियमावली,\n"
+                    "(2)(ज) नागरिकता प्रमाणित लिखत, (झ) विदेशी कम्पनीको संस्थापनाको प्रमाणपत्र।\n"
+                    "(3) एकल शेयरधनी भएको कम्पनीको हकमा नियमावली पेश गर्न आवश्यक छैन।"
+                ),
+            }
+        ]
+        verifier = VerificationLayer()
+        good = (
+            "| Requirement | Legal source | Section | Subsection | Clause | Applicability | Conditionality | Exception | Source verification | Interpretation |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| Memorandum of Association | कम्पनी ऐन, २०६३ | 4 | (2) | (क) | All | Mandatory | None | Verified | Statutory requirement |\n"
+            "| Articles of Association | कम्पनी ऐन, २०६३ | 4 | (2) | (ख) | All | Mandatory | Single-shareholder exception | Verified | Statutory requirement |\n"
+            "| Foreign entity incorporation | कम्पनी ऐन, २०६३ | 4 | (2) | (झ) | Foreign entities | Conditional | None | Verified | Statutory requirement |\n\n"
+            "Electronic submission per (कम्पनी ऐन, २०६३, दफा 4, उपदफा (2)). "
+            "Single shareholder exception per (कम्पनी ऐन, २०६३, दफा 4, उपदफा (3))."
+        )
+        res_ok = verifier.verify(good, chunks=summary_chunk)
+        self.assertEqual(res_ok.ungrounded_citations, [])
+        self.assertEqual(res_ok.conditionality_warnings, [])
+
+        bad = verifier.verify(
+            "कम्पनी ऐन, २०६३, दफा 4, उपदफा (9) र दफा 4, उपदफा (2) खण्ड (ट) अनुसार निवेदन दिनुपर्छ।",
+            chunks=summary_chunk,
+        )
+        self.assertFalse(bad.is_valid)
+        self.assertIn("दफा 4(9)", bad.ungrounded_citations)
+        self.assertIn("दफा 4 खण्ड (ट)", bad.ungrounded_citations)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,16 +24,18 @@ The system handles Nepali legal texts in Devanagari, Romanized Nepali, and Engli
 
 ## Documentation Structure
 
-1. [**Commands Reference**](commands.md): All Docker (CPU & GPU OCR), local `.venv`, pipeline CLI, evaluation, training, test, and lint commands in one place.
-2. [**Workflows**](workflows.md): End-to-end data flow from PDF **Acts** to grounded answers and **Citations**.
-3. **Module Deep Dives**:
+1. [**Architecture Overview**](architecture.md): Whole-system architecture diagram, subsystem figures, and Docker CPU/GPU topology.
+2. [**Commands Reference**](commands.md): All Docker (CPU & GPU OCR), local `.venv`, pipeline CLI, evaluation, training, test, and lint commands in one place.
+3. [**Workflows**](workflows.md): End-to-end data flow from PDF **Acts** to grounded answers and **Citations**.
+4. **Module Deep Dives**:
    - [Extraction Pipeline](modules/extraction.md): How PDFs become hierarchical JSON **Provisions**.
    - [Embedding Pipeline](modules/embedding.md): How JSON **Provisions** become Dense + Sparse vectors in Qdrant.
    - [Knowledge Base & NER](modules/knowledge_base.md): How **Procedures** are extracted and stored in Neo4j.
    - [Agent, RAG, LLM & Web UI](modules/agent_and_rag.md): Query transformation, verification, SQLite **Conversation** continuity, and Web UI.
+   - [Verification Layer](modules/verifier.md): Deterministic citation, temporal, authority-tier, conditionality, conflict, and claim verification.
    - [CLI Orchestration](modules/cli.md): CLI scripts in `src/cli/`.
    - [Evaluation Module](modules/evaluation.md): Retrieval accuracy benchmarks (MRR, NDCG) and Legal QA citation evaluation.
-4. **Architecture Decisions (ADRs)**:
+5. **Architecture Decisions (ADRs)**:
    - [ADR 0001](adr/0001-iterative-rag-retrieval-loop.md): Bounded Iterative RAG Retrieval Loop.
    - [ADR 0002](adr/0002-tiered-tpm-budget-and-backoff.md): Tiered TPM Budget and Rate-Limit Backoff.
    - [ADR 0003](adr/0003-two-stage-ocr-text-and-provision-schema.md): Two-Stage OCR Text Intermediate and Self-Contained Provision Schema.
