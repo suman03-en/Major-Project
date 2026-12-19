@@ -62,7 +62,7 @@ _SUBCLAUSE_CITE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-_CLAUSE_LINE_MARKER_PATTERN = re.compile(r"(?:^|\n|[,;।]\s*)\s*\(\s*([क-ह])\s*\)")
+_CLAUSE_LINE_MARKER_PATTERN = re.compile(r"(?:^|\n|[,;।]\s*|\)\s*)\s*\(\s*([क-ह])\s*\)")
 
 _SUBSECTION_LINE_MARKER_PATTERN = re.compile(r"(?:^|\n)\s*\(\s*([०-९\d]+)\s*\)")
 
@@ -505,8 +505,9 @@ class VerificationLayer:
         """
         Return grounded ``(sec, sub)`` pairs from retrieved Provisions and Procedures.
 
-        ``section_summary`` Provisions do not validate specific subsections unless
-        explicit clause markers appear in a non-summary Section Provision.
+        Generic ``section_summary`` Provisions without explicit ``(N)`` line markers
+        do not validate arbitrary subsections; verbatim summaries containing ``(N)``
+        line markers validate only those present subsections.
         """
         pairs: set[tuple[int, int]] = set()
         for provision in provisions:
@@ -516,8 +517,7 @@ class VerificationLayer:
             if sec is not None and sub is not None:
                 pairs.add((sec, sub))
                 continue
-            prov_type = str(provision.get("type") or "").strip().lower()
-            if sec is not None and prov_type != "section_summary":
+            if sec is not None:
                 body = provision.get("text")
                 if isinstance(body, str) and body:
                     for match in _SUBSECTION_LINE_MARKER_PATTERN.finditer(body):
@@ -563,14 +563,19 @@ class VerificationLayer:
             if norm_cl and norm_subcl:
                 subclauses.add((sec, norm_cl, norm_subcl))
 
-            prov_type = str(provision.get("type") or "").strip().lower()
-            if prov_type != "section_summary":
-                body = provision.get("text")
-                if isinstance(body, str) and body:
-                    for match in _CLAUSE_LINE_MARKER_PATTERN.finditer(body):
+            body = provision.get("text")
+            if isinstance(body, str) and body:
+                active_sub = sub
+                for line in body.splitlines():
+                    line_sub_match = re.match(r"^\s*\(\s*([०-९\d]+)\s*\)", line)
+                    if line_sub_match:
+                        parsed_sub = nepali_to_int(line_sub_match.group(1))
+                        if parsed_sub is not None:
+                            active_sub = parsed_sub
+                    for match in _CLAUSE_LINE_MARKER_PATTERN.finditer(line):
                         cl_mark = cls._normalize_marker(match.group(1))
                         if cl_mark:
-                            clauses.add((sec, sub, cl_mark))
+                            clauses.add((sec, active_sub, cl_mark))
         return clauses, subclauses
 
     @classmethod
