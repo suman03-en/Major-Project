@@ -1,10 +1,10 @@
-import os
-from dataclasses import dataclass
-from functools import lru_cache
 import logging
-from dotenv import load_dotenv
+import os
+from functools import lru_cache
 
-load_dotenv()
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 def setup_logging(level: int = logging.INFO):
     """Simple centralized logging configuration."""
@@ -12,35 +12,55 @@ def setup_logging(level: int = logging.INFO):
     logging.basicConfig(level=level, format=fmt, datefmt="%H:%M:%S")
 
 
-@dataclass(frozen=True)
-class Settings:
-    BASE_DIR: str
-    QDRANT_URL: str
-    MISTRAL_API_KEY: str
-    OLLAMA_HOST: str 
-    OLLAMA_MODEL: str
-    # Derived directory paths — always relative to BASE_DIR
-    EXTRACTED_JSONS_DIR: str  # Output of PDF extraction pipeline; input to embedding & NER
-    NER_OUTPUTS_DIR: str      # Output of NER extraction pipeline
+class Settings(BaseSettings):
+    BASE_DIR: str = Field(default_factory=lambda: os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+    QDRANT_URL: str = "http://localhost:6333"
+    NEO4J_URI: str = "bolt://localhost:7687"
+    NEO4J_USER: str = "neo4j"
+    NEO4J_PASSWORD: str = "neo4j_pass"
+    # Standard OpenAI-compatible LLM configuration (provider-agnostic)
+    LLM_BASE_URL: str = ""
+    LLM_API_KEY: str = ""
+    LLM_MODEL: str = ""
+    LLM_HELPER_MODEL: str = ""
+    LLM_NER_MODEL: str = ""
+    LLM_FALLBACKS: str = ""
+    LLM_MAX_RETRIES: int = 4
+    LLM_RETRY_BASE_SECONDS: float = 2.0
+    LLM_RETRY_MAX_WAIT_SECONDS: float = 60.0
+    LLM_TIMEOUT_SECONDS: int = 90
+    OLLAMA_HOST: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "qwen2.5:3b"
+    EMBEDDING_MODEL: str = "BAAI/bge-m3"
+    ENABLE_RERANK: bool = True
+    ENABLE_CLAIM_VERIFICATION: bool = True
+    USE_GRAPH: bool = False
+    ENABLE_QUERY_TRANSFORM: bool = True
+    AGENT_MAX_LOOPS: int = 2
+    AGENT_MAX_PROVISIONS: int = 8
+    MAX_CONTEXT_TOKENS: int = 3500
+    MAX_SIBLINGS_PER_SECTION: int = 3
+    MIN_RELEVANCE_SCORE: float = 0.28
+    
+    # Derived directory paths
+    EXTRACTED_TEXTS_DIR: str = ""
+    EXTRACTED_JSONS_DIR: str = ""
+    NER_OUTPUTS_DIR: str = ""
+    CHAT_DB_PATH: str = ""
+
+    model_config = SettingsConfigDict(env_file='.env', env_file_encoding='utf-8', extra='ignore')
+
+    def model_post_init(self, __context, /) -> None:
+        if not self.EXTRACTED_TEXTS_DIR:
+            self.EXTRACTED_TEXTS_DIR = os.path.join(self.BASE_DIR, "extracted_texts")
+        if not self.EXTRACTED_JSONS_DIR:
+            self.EXTRACTED_JSONS_DIR = os.path.join(self.BASE_DIR, "extracted_jsons")
+        if not self.NER_OUTPUTS_DIR:
+            self.NER_OUTPUTS_DIR = os.path.join(self.BASE_DIR, "ner_outputs")
+        if not self.CHAT_DB_PATH:
+            self.CHAT_DB_PATH = os.path.join(self.BASE_DIR, "data", "chat_history.db")
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     """Generate settings from environment"""
-    qdrant_url = os.getenv("QDRANT_URL")
-    mistral_api_key = os.getenv("MISTRAL_API_KEY", "")
-    ollama_host = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-    ollama_model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
-    base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-
-    if not qdrant_url:
-        raise ValueError("QDRANT_URL is not defined in environment variables")
-
-    return Settings(
-        BASE_DIR=base_dir,
-        QDRANT_URL=qdrant_url,
-        MISTRAL_API_KEY=mistral_api_key,
-        OLLAMA_HOST=ollama_host,
-        OLLAMA_MODEL=ollama_model,
-        EXTRACTED_JSONS_DIR=os.path.join(base_dir, "extracted_jsons"),
-        NER_OUTPUTS_DIR=os.path.join(base_dir, "ner_outputs"),
-    )
+    return Settings()

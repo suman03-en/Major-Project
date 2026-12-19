@@ -2,34 +2,33 @@
 CLI command for the NER extraction pipeline.
 
 Usage:
-    python -m src.cli.extract_ner --input <dataset_json> [--provider auto|ollama|mistral] [--output <output_json>] [--filter-only] [--batch-size N] [--use-windowing]
+    python -m src.cli.extract_ner --input <dataset_json> [--provider auto|ollama|llm] [--output <output_json>] [--filter-only] [--batch-size N] [--use-windowing]
 
 Examples:
-    # Run full NER pipeline (auto-selects local Ollama if available, else Mistral API)
+    # Run full NER pipeline (auto-selects local Ollama if available, else configured API LLM)
     python -m src.cli.extract_ner --input extracted_jsons/industrail_business_act_2063_dataset.json
 
     # Force using local Ollama (e.g. Qwen 2.5 / Llama 3.2)
     python -m src.cli.extract_ner --input extracted_jsons/industrail_business_act_2063_dataset.json --provider ollama --ollama-model qwen2.5
 
-    # Force using Mistral AI API
-    python -m src.cli.extract_ner --input extracted_jsons/industrail_business_act_2063_dataset.json --provider mistral
+    # Force using configured OpenAI-compatible API LLM (.env)
+    python -m src.cli.extract_ner --input extracted_jsons/industrail_business_act_2063_dataset.json --provider llm
 
     # Only show filter stats (no API/LLM calls)
     python -m src.cli.extract_ner --input extracted_jsons/industrail_business_act_2063_dataset.json --filter-only
 """
 
+import argparse
+import json
+import logging
 import os
 import sys
-import json
-import argparse
-import logging
 import time
 
-
-from src.knowledge_base.ner_filter import ClauseFilter
-from src.knowledge_base.ner_extractor import NERExtractor
-from src.knowledge_base.schemas import NERPipelineResult
 from src.config import get_settings, setup_logging
+from src.knowledge_base.ner_extractor import NERExtractor
+from src.knowledge_base.ner_filter import ClauseFilter
+from src.knowledge_base.schemas import NERPipelineResult
 
 # Configure logging
 setup_logging()
@@ -70,7 +69,7 @@ def run_filter_only(data: dict) -> None:
     print(f"  Passed filter:    {stats['passed_filter']}")
     print(f"  Rejected:         {stats['rejected']}")
     print(f"  Filter rate:      {stats['filter_rate_pct']}%")
-    print(f"\n  Score distribution:")
+    print("\n  Score distribution:")
     for score, count in stats['score_distribution'].items():
         bar = "█" * min(count, 40)
         print(f"    Score {score}: {count:4d}  {bar}")
@@ -78,7 +77,7 @@ def run_filter_only(data: dict) -> None:
 
     # Show sample filtered chunks
     filtered = clause_filter.filter_chunks(chunks)
-    print(f"\n  Sample filtered chunks (first 10):")
+    print("\n  Sample filtered chunks (first 10):")
     for chunk in filtered[:10]:
         cid = chunk['id']
         score = chunk['_ner_score']
@@ -95,9 +94,10 @@ def run_pipeline(
     use_windowing: bool = False,
     batch_size: int = 0,
     provider: str = "auto",
-    ollama_host: str = None,
-    ollama_model: str = None,
-    mistral_model: str = "mistral-large-latest",
+    ollama_host: str | None = None,
+    ollama_model: str | None = None,
+    llm_model: str | None = None,
+    delay_between_calls: float | None = None,
 ) -> None:
     """Run the full NER extraction pipeline (filter → extract → save)."""
     act_meta = data.get('act_metadata', {})
@@ -105,7 +105,7 @@ def run_pipeline(
     chunks = data['chunks']
 
     print("\n" + "=" * 60)
-    print(f"  NER EXTRACTION PIPELINE")
+    print("  NER EXTRACTION PIPELINE")
     print(f"  Act: {act_title}")
     print(f"  Total chunks: {len(chunks)}")
     print("=" * 60)
@@ -126,15 +126,15 @@ def run_pipeline(
     else:
         print("\n[2/3] Skipping context windowing (use --use-windowing to enable)")
 
-    # Step 3: NER extraction via chosen Provider (Ollama / Mistral)
+    # Step 3: NER extraction via chosen Provider (Ollama / configured API LLM)
     extractor = NERExtractor(
         provider=provider,
         ollama_host=ollama_host,
         ollama_model=ollama_model,
-        mistral_model=mistral_model,
+        llm_model=llm_model,
     )
     active_prov = extractor.active_provider.upper()
-    model_name = extractor.ollama_model if extractor.active_provider == "ollama" else extractor.mistral_model
+    model_name = extractor.ollama_model if extractor.active_provider == "ollama" else extractor.llm_model
 
     print(f"\n[3/3] Extracting entities via {active_prov} [{model_name}] ({len(processing_chunks)} calls)...")
     start_time = time.time()
@@ -148,6 +148,7 @@ def run_pipeline(
 
     entities = extractor.extract_batch(
         processing_chunks,
+        delay_between_calls=delay_between_calls,
         progress_callback=progress,
     )
     elapsed = time.time() - start_time
@@ -173,10 +174,10 @@ def run_pipeline(
 
     # Summary
     total_steps = sum(len(e.steps) for e in entities)
-    offices = set(s.office.name for e in entities for s in e.steps if s.office)
-    documents = set(d for e in entities for s in e.steps for d in s.documents_required)
+    offices = {s.office.name for e in entities for s in e.steps if s.office}
+    documents = {d for e in entities for s in e.steps for d in s.documents_required}
     fees = [f for e in entities for s in e.steps for f in s.price_fees]
-    processes = set(e.process_name for e in entities if e.process_name)
+    processes = {e.process_name for e in entities if e.process_name}
 
     print("\n" + "=" * 60)
     print("  EXTRACTION SUMMARY")
@@ -209,9 +210,9 @@ def main():
     )
     parser.add_argument(
         "--provider", "-p",
-        choices=["auto", "ollama", "mistral"],
+        choices=["auto", "ollama", "llm"],
         default="auto",
-        help="LLM provider choice. 'auto' uses local Ollama if running, else Mistral API. Default: auto",
+        help="LLM provider choice. 'auto' uses local Ollama if running, else configured API LLM. Default: auto",
     )
     parser.add_argument(
         "--ollama-model",
@@ -224,9 +225,15 @@ def main():
         help="Ollama API host URL. Default: http://localhost:11434",
     )
     parser.add_argument(
-        "--mistral-model",
-        default="mistral-large-latest",
-        help="Mistral API model name. Default: mistral-large-latest",
+        "--llm-model",
+        default=None,
+        help="API LLM model name (default: LLM_NER_MODEL or LLM_MODEL from .env).",
+    )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=None,
+        help="Seconds to wait between LLM calls (default: 0.0 for ollama, 1.0 for llm).",
     )
     parser.add_argument(
         "--filter-only",
@@ -278,7 +285,8 @@ def main():
         provider=args.provider,
         ollama_host=args.ollama_host,
         ollama_model=args.ollama_model,
-        mistral_model=args.mistral_model,
+        llm_model=args.llm_model,
+        delay_between_calls=args.delay,
     )
 
 

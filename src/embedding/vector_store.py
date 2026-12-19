@@ -14,21 +14,23 @@ Usage:
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+import uuid
+from typing import Any
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
     Distance,
     FieldCondition,
     Filter,
+    Fusion,
+    FusionQuery,
+    MatchAny,
     MatchValue,
     PointStruct,
-    VectorParams,
-    SparseVectorParams,
-    SparseVector,
     Prefetch,
-    FusionQuery,
-    Fusion,
+    SparseVector,
+    SparseVectorParams,
+    VectorParams,
 )
 
 logger = logging.getLogger(__name__)
@@ -54,7 +56,9 @@ class QdrantVectorStore:
         self.url = url
         self.collection_name = collection_name
         self.vector_dim = vector_dim
-        self.client = QdrantClient(url=url)
+        self.client = (
+            QdrantClient(location=":memory:") if url == ":memory:" else QdrantClient(url=url)
+        )
         logger.info("Connected to Qdrant at %s", url)
 
     # ------------------------------------------------------------------
@@ -102,7 +106,7 @@ class QdrantVectorStore:
     # Upsert
     # ------------------------------------------------------------------
 
-    def upsert_points(self, points: List[Dict[str, Any]]) -> int:
+    def upsert_points(self, points: list[dict[str, Any]]) -> int:
         """
         Batch-upsert Qdrant-ready point dicts containing dense and sparse vecs.
 
@@ -124,7 +128,7 @@ class QdrantVectorStore:
             for p in batch:
                 # Convert the sparse dict {token_id: weight} to indices and values
                 # Token IDs in BGEM3 are stringified integers, we must convert to int
-                sparse_indices = [int(k) for k in p["sparse"].keys()]
+                sparse_indices = [int(k) for k in p["sparse"]]
                 sparse_values = list(p["sparse"].values())
                 
                 # In Qdrant, if you have both default dense and named sparse,
@@ -160,19 +164,78 @@ class QdrantVectorStore:
         )
         return total
 
+    def upsert_chunks(
+        self,
+        chunks: list[dict[str, Any]],
+        dense_vecs: Any,
+        sparse_vecs: list[dict[str, float]],
+        act_source: str,
+    ) -> int:
+        """
+        Build Qdrant points from raw legal chunks and precomputed embeddings,
+        then batch-upsert them into the collection.
+        """
+        if not chunks:
+            return 0
+
+        points: list[dict[str, Any]] = []
+        for chunk, dense_vec, sparse_vec in zip(chunks, dense_vecs, sparse_vecs):
+            point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, chunk["id"]))
+            payload: dict[str, Any] = {
+                "chunk_id": chunk["id"],
+                "type": chunk.get("type", ""),
+                "hierarchy": chunk.get("hierarchy", {}),
+                "text": chunk["text"],
+                "act_source": act_source,
+                "stats": chunk.get("stats", {}),
+            }
+            for optional_key in (
+                "parent_id",
+                "act_slug",
+                "act_title",
+                "citation",
+                "page",
+                "status",
+                "effective_date",
+                "bs_year",
+                "authority_tier",
+                "source_type",
+                "requirement_category",
+                "amendment_note",
+                "provisos",
+                "explanations",
+                "refs",
+            ):
+                if optional_key in chunk and chunk[optional_key] is not None:
+                    payload[optional_key] = chunk[optional_key]
+
+            vector_list = dense_vec.tolist() if hasattr(dense_vec, "tolist") else list(dense_vec)
+            points.append(
+                {
+                    "point_id": point_id,
+                    "vector": vector_list,
+                    "sparse": sparse_vec,
+                    "payload": payload,
+                }
+            )
+
+        return self.upsert_points(points)
+
     # ------------------------------------------------------------------
     # Search
     # ------------------------------------------------------------------
 
     def search(
         self,
-        query_dense: List[float],
-        query_sparse: Dict[str, float],
+        query_dense: list[float],
+        query_sparse: dict[str, float],
         search_type: str = "hybrid",
         top_k: int = 5,
-        act_filter: Optional[str] = None,
-        score_threshold: Optional[float] = None,
-    ) -> List[Dict[str, Any]]:
+        act_filter: str | None = None,
+        score_threshold: float | None = None,
+        authority_tiers: list[int] | None = None,
+        requirement_category: str | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Retrieve the ``top_k`` nearest chunks using Dense, Sparse, or Hybrid search.
 
@@ -197,18 +260,31 @@ class QdrantVectorStore:
             Each dict has ``score``, ``chunk_id``, ``act_source``,
             ``type``, ``hierarchy``, ``text``, and ``stats``.
         """
-        qdrant_filter = None
+        must_conditions: list[FieldCondition] = []
         if act_filter:
-            qdrant_filter = Filter(
-                must=[
-                    FieldCondition(
-                        key="act_source",
-                        match=MatchValue(value=act_filter),
-                    )
-                ]
+            must_conditions.append(
+                FieldCondition(
+                    key="act_source",
+                    match=MatchValue(value=act_filter),
+                )
             )
+        if requirement_category:
+            must_conditions.append(
+                FieldCondition(
+                    key="requirement_category",
+                    match=MatchValue(value=requirement_category),
+                )
+            )
+        if authority_tiers:
+            must_conditions.append(
+                FieldCondition(
+                    key="authority_tier",
+                    match=MatchAny(any=list(authority_tiers)),
+                )
+            )
+        qdrant_filter = Filter(must=must_conditions) if must_conditions else None
 
-        sparse_indices = [int(k) for k in query_sparse.keys()]
+        sparse_indices = [int(k) for k in query_sparse]
         sparse_values = list(query_sparse.values())
         sparse_vec = SparseVector(indices=sparse_indices, values=sparse_values)
 
@@ -259,20 +335,40 @@ class QdrantVectorStore:
         else:
             raise ValueError(f"Unknown search_type: {search_type}")
 
-        results: List[Dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
         for hit in hits:
             payload = hit.payload or {}
-            results.append(
-                {
-                    "score": hit.score,
-                    "chunk_id": payload.get("chunk_id", ""),
-                    "act_source": payload.get("act_source", ""),
-                    "type": payload.get("type", ""),
-                    "hierarchy": payload.get("hierarchy", {}),
-                    "text": payload.get("text", ""),
-                    "stats": payload.get("stats", {}),
-                }
-            )
+            tier = payload.get("authority_tier")
+            if authority_tiers is not None and tier not in authority_tiers:
+                continue
+            item: dict[str, Any] = {
+                "score": hit.score,
+                "chunk_id": payload.get("chunk_id", ""),
+                "act_source": payload.get("act_source", ""),
+                "type": payload.get("type", ""),
+                "hierarchy": payload.get("hierarchy", {}),
+                "text": payload.get("text", ""),
+                "stats": payload.get("stats", {}),
+                "status": payload.get("status"),
+            }
+            for optional_key in (
+                "parent_id",
+                "act_slug",
+                "act_title",
+                "citation",
+                "page",
+                "effective_date",
+                "bs_year",
+                "authority_tier",
+                "source_type",
+                "requirement_category",
+                "amendment_note",
+                "provisos",
+                "explanations",
+            ):
+                if optional_key in payload and payload[optional_key] is not None:
+                    item[optional_key] = payload[optional_key]
+            results.append(item)
 
         return results
 
@@ -280,7 +376,7 @@ class QdrantVectorStore:
     # Diagnostics
     # ------------------------------------------------------------------
 
-    def get_collection_info(self) -> Dict[str, Any]:
+    def get_collection_info(self) -> dict[str, Any]:
         """Return point count and collection status."""
         info = self.client.get_collection(self.collection_name)
         return {
