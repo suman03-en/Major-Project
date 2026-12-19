@@ -18,24 +18,24 @@ from typing import Any
 from src.utils import nepali_to_int
 
 _SECTION_PATTERN = re.compile(
-    r"(?:दफा\s*([०-९\d]+)|(?:Sections?|Sec\.?)\s+([०-९\d]+))",
+    r"(?:(?<!उप)दफा\s*([०-९\d]+)|(?:Sections?|Sec\.?)\s+([०-९\d]+))",
     re.IGNORECASE,
 )
 
 _SECTION_LIST_PATTERN = re.compile(
-    r"(?:(?:दफा|(?:Sections?|Sec\.?))\s*[०-९\d]+(?:\s*\(\s*[०-९\d]+\s*\))?"
+    r"(?:(?:(?<!उप)दफा|(?:Sections?|Sec\.?))\s*[०-९\d]+(?:\s*\(\s*[०-९\d]+\s*\))?"
     r"(?:\s*(?:,\s*(?:and|or|र|तथा|वा)?\s*|\s+(?:र|तथा|वा|and|or)\s+|&\s*)[०-९\d]+(?:\s*\(\s*[०-९\d]+\s*\))?)*)",
     re.IGNORECASE,
 )
 
 _SUBSECTION_PATTERN = re.compile(
-    r"(?:दफा\s*([०-९\d]+)\s*(?:,?\s*(?:को\s*)?उपदफा\s*)?(?:\(\s*([०-९\d]+)\s*\)|([०-९\d]+))"
+    r"(?:(?<!उप)दफा\s*([०-९\d]+)\s*(?:,?\s*(?:को\s*)?उपदफा\s*)?(?:\(\s*([०-९\d]+)\s*\)|([०-९\d]+))"
     r"|(?:Sections?|Sec\.?)\s+([०-९\d]+)\s*(?:,?\s*sub-?sections?\s*)?(?:\(\s*([०-९\d]+)\s*\)|(?<=sub-section\s)([०-९\d]+)|(?<=subsection\s)([०-९\d]+)))",
     re.IGNORECASE,
 )
 
 _SUBSECTION_GROUP_PATTERN = re.compile(
-    r"(?:(?:दफा|(?:Sections?|Sec\.?))\s*([०-९\d]+)\s*"
+    r"(?:(?:(?<!उप)दफा|(?:Sections?|Sec\.?))\s*([०-९\d]+)\s*"
     r"(?:(?:,?\s*(?:को\s*)?(?:उपदफा|sub-?sections?)\s*)?"
     r"\(\s*[०-९\d]+\s*\)(?:\s*(?:,\s*(?:and|or|र|तथा|वा)?\s*|\s+(?:र|तथा|वा|and|or)\s+|&\s*)\(\s*[०-९\d]+\s*\))*"
     r"|,?\s*(?:को\s*)?(?:उपदफा|sub-?sections?)\s+[०-९\d]+(?:\s*(?:,|र|तथा|वा|and|or)\s*[०-९\d]+)*))",
@@ -50,19 +50,19 @@ _SUBSECTION_OF_SECTION_PATTERN = re.compile(
 )
 
 _CLAUSE_CITE_PATTERN = re.compile(
-    r"(?:दफा\s*([०-९\d]+)(?:[^।\n]{0,40}?(?:उपदफा\s*)?\(\s*([०-९\d]+)\s*\))?[^।\n]{0,30}?(?:को\s*)?खण्ड\s*\(\s*([क-हa-zA-Z०-९\d]+)\s*\)"
-    r"|दफा\s*([०-९\d]+)\s*\(\s*([०-९\d]+)\s*\)\s*\(\s*([क-ह])\s*\)"
+    r"(?:(?<!उप)दफा\s*([०-९\d]+)(?:[^।\n]{0,40}?(?:उपदफा\s*)?\(\s*([०-९\d]+)\s*\))?[^।\n]{0,30}?(?:को\s*)?खण्ड\s*\(\s*([क-हa-zA-Z०-९\d]+)\s*\)"
+    r"|(?<!उप)दफा\s*([०-९\d]+)\s*\(\s*([०-९\d]+)\s*\)\s*\(\s*([क-ह])\s*\)"
     r"|(?:Sections?|Sec\.?)\s+([०-९\d]+)(?:[^.\n]{0,40}?\(\s*([०-९\d]+)\s*\))?[^.\n]{0,30}?Clause\s*\(\s*([a-zA-Z\d]+)\s*\))",
     re.IGNORECASE,
 )
 
 _SUBCLAUSE_CITE_PATTERN = re.compile(
-    r"(?:दफा\s*([०-९\d]+)(?:[^।\n]{0,40}?(?:उपदफा\s*)?\(\s*([०-९\d]+)\s*\))?[^।\n]{0,40}?खण्ड\s*\(\s*([क-हa-zA-Z०-९\d]+)\s*\)[^।\n]{0,25}?(?:को\s*)?उपखण्ड\s*\(\s*([०-९\d]+|[a-zA-Z]+)\s*\)"
+    r"(?:(?<!उप)दफा\s*([०-९\d]+)(?:[^।\n]{0,40}?(?:उपदफा\s*)?\(\s*([०-९\d]+)\s*\))?[^।\n]{0,40}?खण्ड\s*\(\s*([क-हa-zA-Z०-९\d]+)\s*\)[^।\n]{0,25}?(?:को\s*)?उपखण्ड\s*\(\s*([०-९\d]+|[a-zA-Z]+)\s*\)"
     r"|(?:Sections?|Sec\.?)\s+([०-९\d]+)(?:[^.\n]{0,40}?\(\s*([०-९\d]+)\s*\))?[^.\n]{0,40}?Clause\s*\(\s*([a-zA-Z\d]+)\s*\)[^.\n]{0,25}?Sub-?clause\s*\(\s*([०-९\d]+|[a-zA-Z]+)\s*\))",
     re.IGNORECASE,
 )
 
-_CLAUSE_LINE_MARKER_PATTERN = re.compile(r"(?:^|\n)\s*\(\s*([क-ह])\s*\)")
+_CLAUSE_LINE_MARKER_PATTERN = re.compile(r"(?:^|\n|[,;।]\s*)\s*\(\s*([क-ह])\s*\)")
 
 _SUBSECTION_LINE_MARKER_PATTERN = re.compile(r"(?:^|\n)\s*\(\s*([०-९\d]+)\s*\)")
 
@@ -77,7 +77,7 @@ _ENGLISH_ACT_PATTERN = re.compile(
 _ACT_SECTION_PAIR_NEPALI = re.compile(
     r"([\u0900-\u097F]+(?:\s+[\u0900-\u097F]+){0,3}\s+(?:ऐन|नियमावली|निर्देशिका)(?:,?\s*[०-९\d]{4})?)"
     r"\s*(?:,\s*|\s+को\s+|\s+अनुसार\s+|\s*बमोजिम\s+)"
-    r"दफा\s*([०-९\d]+)"
+    r"(?<!उप)दफा\s*([०-९\d]+)"
 )
 
 _ACT_SECTION_PAIR_ENGLISH = re.compile(
@@ -173,6 +173,11 @@ _CLAIM_KEYWORDS = (
 
 _LEGAL_QUANTITY_PATTERN = re.compile(
     r"(?:(?:रु\.?|npr|rs\.?)\s*[\d०-९,]+|[\d०-९,]+\s*(?:दिन|दिनभित्र|महिना|वर्ष|जना|प्रतिशत|%|days?|months?|years?|members?|shareholders?))",
+    re.IGNORECASE,
+)
+
+_META_COMMENTARY_PATTERN = re.compile(
+    r"(?:^\s*\*{0,2}(?:source\s+verification|retrieval\s+gap|note\s+on\s+procedural\s+requirements)\*{0,2}\s*:|\[retrieval\s+gap\])",
     re.IGNORECASE,
 )
 
@@ -911,6 +916,8 @@ class VerificationLayer:
                 candidate_sentences.append((prose_cells, f"{cite_phrase} {prose_cells}".strip()))
 
         for sent, cite_text in candidate_sentences:
+            if _META_COMMENTARY_PATTERN.search(sent):
+                continue
             if not self._is_legal_claim(sent) and not self._extract_cited_sections(cite_text):
                 continue
 
@@ -1039,8 +1046,12 @@ class VerificationLayer:
                 if r.get("Conditionality", r.get("conditionality", "")).strip().lower() == "mandatory"
                 and r.get("Exception", r.get("exception", "")).strip().lower() in {"", "none", "n/a", "छैन", "-", "—"}
             ]
-            if unconditional_rows and not re.search(
-                r"(?:तर|अपवाद|शर्त|बाहेक|प्रतिबन्धात्मक|\bproviso\b|\bconditional\b)",
+            has_table_exception = any(
+                r.get("Exception", r.get("exception", "")).strip().lower() not in {"", "none", "n/a", "छैन", "-", "—"}
+                for r in table_rows
+            )
+            if unconditional_rows and not has_table_exception and not re.search(
+                r"(?:तर|अपवाद|शर्त|बाहेक|प्रतिबन्धात्मक|\bproviso\b|\bexcept(?:ion)?\b|\bunless\b|\bexempt|\bconditional\b)",
                 re.sub(r"\|[^\n]+", "", answer),
                 re.IGNORECASE,
             ):
@@ -1062,7 +1073,7 @@ class VerificationLayer:
         )
         has_exception_signal = bool(
             re.search(
-                r"(?:तर|अपवाद|शर्त|बाहेक|प्रतिबन्धात्मक|\bproviso\b|\bexcept\b|\bunless\b|\bconditional\b|\bexempt)",
+                r"(?:तर|अपवाद|शर्त|बाहेक|प्रतिबन्धात्मक|\bproviso\b|\bexcept(?:ion)?\b|\bunless\b|\bconditional\b|\bexempt)",
                 cleaned,
                 re.IGNORECASE,
             )
@@ -1210,7 +1221,18 @@ class VerificationLayer:
         for msg in conflicts:
             warnings.append(f"⚠️ Cross-Instrument Conflict Notice: {msg}.")
 
+        reported_citations = set(ungrounded_citations)
         for claim, reason in claim_failures:
+            # Skip duplicate per-row / per-sentence lines when the only failure is an
+            # ungrounded citation already listed in Verification Notice.
+            if reason.startswith("ungrounded citation(s): "):
+                cite_list = [
+                    c.strip()
+                    for c in reason.removeprefix("ungrounded citation(s): ").split(",")
+                    if c.strip()
+                ]
+                if cite_list and all(c in reported_citations for c in cite_list):
+                    continue
             warnings.append(
                 f"⚠️ Unsupported Claim [Unverified]: \"{claim}\" ({reason})."
             )

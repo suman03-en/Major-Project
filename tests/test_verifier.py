@@ -809,6 +809,76 @@ class TestVerificationLayerRetrievalGrounding(unittest.TestCase):
         self.assertTrue(mixed_bad.authority_mismatches)
         self.assertTrue(mixed_bad.conflicts)
 
+    def test_upadafa_not_parsed_as_dafa_and_inline_clause_grounded(self) -> None:
+        provisions = [
+            {
+                "chunk_id": "act-4-2",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "authority_tier": 2,
+                "requirement_category": "Statutory",
+                "hierarchy": {"sec": 4, "sub": 2},
+                "status": "active",
+                "text": "उपदफा (१) बमोजिम निवेदकले विद्युतीय माध्यमबाट देहायका लिखत पेश गर्नुपर्नेछ।",
+            },
+            {
+                "chunk_id": "act-4-2-jha",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "authority_tier": 2,
+                "requirement_category": "Statutory",
+                "hierarchy": {"sec": 4, "sub": 2, "clause": "ज"},
+                "status": "active",
+                "text": "विदेशी व्यक्ति संस्थापक भएमा प्रमाणित गर्ने लिखत, (झ) विदेशी कम्पनी संस्थापक भएमा दर्ता प्रमाणपत्र।",
+            },
+        ]
+        verifier = VerificationLayer()
+        answer = (
+            "| Requirement | Legal source | Section | Subsection | Clause | Applicability | Conditionality | Exception | Source verification | Interpretation |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| Foreign Company Incorporation Docs | कम्पनी ऐन, २०६३ | 4 | 2 | (झ) | Foreign companies | Conditional | Only for foreign companies | Verified | Statutory requirement |\n\n"
+            "**Electronic Submission:** All documents must be uploaded via the electronic computer system (कम्पनी ऐन, २०६३, दफा 4, उपदफा 2)."
+        )
+        res = verifier.verify(answer, chunks=provisions)
+        self.assertNotIn("दफा 2", res.ungrounded_citations)
+        self.assertNotIn("दफा 4 खण्ड (झ)", res.ungrounded_citations)
+        self.assertEqual(res.ungrounded_citations, [])
+
+    def test_deduplicates_citation_warnings_and_skips_meta_and_table_exceptions(self) -> None:
+        provisions = [
+            {
+                "chunk_id": "act-4-1",
+                "act_source": "company_act_2063",
+                "act_title": "कम्पनी ऐन, २०६३",
+                "authority_tier": 2,
+                "requirement_category": "Statutory",
+                "hierarchy": {"sec": 4, "sub": 1},
+                "provisos": ["तर एकल शेयरधनी भएको कम्पनीको हकमा नियमावली पेश गर्न आवश्यक छैन।"],
+                "status": "active",
+                "text": "दफा ३ बमोजिम कम्पनी संस्थापना गर्न चाहने व्यक्तिले निवेदन दिनुपर्नेछ।",
+            },
+        ]
+        verifier = VerificationLayer()
+        answer = (
+            "| Requirement | Legal source | Section | Subsection | Clause | Applicability | Conditionality | Exception | Source verification | Interpretation |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| MOA | कम्पनी ऐन, २०६३ | 4 | 2 | (क) | All private companies | Mandatory | None | Verified | Statutory requirement |\n"
+            "| AOA | कम्पनी ऐन, २०६३ | 4 | 2 | (ख) | All private companies | Mandatory | Single-shareholder exception | Verified | Statutory requirement |\n\n"
+            "**Source Verification:** Regarding the specific list of documents, the provided text from the *Company Act, 2063* is sufficient. The `[Retrieval Gap]` is noted."
+        )
+        res = verifier.verify(answer, chunks=provisions)
+        self.assertFalse(res.is_valid)
+        self.assertEqual(res.conditionality_warnings, [])
+        # Detailed field retains ungrounded claims for evaluation/debugging
+        self.assertTrue(res.ungrounded_claims)
+        # User-facing warnings should NOT repeat per-row Unsupported Claim lines for citations
+        # already reported in Verification Notice, nor flag the Source Verification meta-note.
+        unsupported_lines = [w for w in res.warnings if "Unsupported Claim [Unverified]" in w]
+        self.assertEqual(unsupported_lines, [])
+        notice_lines = [w for w in res.warnings if "Verification Notice:" in w]
+        self.assertEqual(len(notice_lines), 1)
+        self.assertNotIn("दफा 2", notice_lines[0])
+
 
 if __name__ == "__main__":
     unittest.main()

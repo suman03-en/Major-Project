@@ -49,10 +49,8 @@ services:
     env_file:
       - .env
     environment:
-      - RUN_EXTRACT=${RUN_EXTRACT:-false}
-      - RUN_INGEST=${RUN_INGEST:-false}
-      - RECREATE_COLLECTION=${RECREATE_COLLECTION:-false}
       - ENABLE_RERANK=${ENABLE_RERANK:-false}
+      - USE_GRAPH=${USE_GRAPH:-false}
     depends_on:
       qdrant:
         condition: service_healthy

@@ -21,10 +21,13 @@ class TestEmbeddingModelConfig(unittest.TestCase):
         get_settings.cache_clear()
 
     def test_settings_embedding_model_default_and_env_override(self) -> None:
-        env_without_model = {k: v for k, v in os.environ.items() if k != "EMBEDDING_MODEL"}
+        env_without_model = {
+            k: v for k, v in os.environ.items() if k not in {"EMBEDDING_MODEL", "ENABLE_RERANK"}
+        }
         with patch.dict(os.environ, env_without_model, clear=True):
             default_settings = Settings(_env_file=None)
             self.assertEqual(default_settings.EMBEDDING_MODEL, "BAAI/bge-m3")
+            self.assertFalse(default_settings.ENABLE_RERANK)
 
         with patch.dict(os.environ, {"EMBEDDING_MODEL": "models/bge-m3-nepali-lora"}):
             get_settings.cache_clear()
@@ -248,6 +251,43 @@ class TestEmbeddingModelConfig(unittest.TestCase):
 
         self.assertEqual(mock_bgem3.call_args.args[0], "checkpoints/web-tuned")
         self.assertIn("checkpoints/web-tuned", web_out.getvalue())
+
+    def test_web_lifespan_loads_reranker_only_when_enabled(self) -> None:
+        import asyncio
+
+        try:
+            import web.main as web_main
+        except ModuleNotFoundError:
+            self.skipTest("fastapi not installed in current test environment")
+
+        mock_store = MagicMock()
+        mock_llm = MagicMock()
+        mock_pipeline = MagicMock()
+        mock_pipeline.graph_store = None
+        mock_agent = MagicMock()
+        mock_reranker = MagicMock()
+
+        async def _run_lifespan() -> None:
+            async with web_main.lifespan(web_main.app):
+                pass
+
+        with (
+            patch("src.embedding.embedder.BGEM3FlagModel", return_value=MagicMock()),
+            patch("src.embedding.reranker.CrossEncoderReranker", return_value=mock_reranker) as mock_ce,
+            patch.object(web_main, "session_store", MagicMock()),
+            patch.object(web_main, "QdrantVectorStore", return_value=mock_store),
+            patch.object(web_main, "create_llm_client", return_value=mock_llm),
+            patch.object(web_main, "create_helper_llm_client", return_value=mock_llm),
+            patch.object(web_main, "RAGPipeline", return_value=mock_pipeline) as mock_rag_cls,
+            patch.object(web_main, "LegalAgent", return_value=mock_agent),
+            patch.dict(os.environ, {"ENABLE_RERANK": "true", "USE_GRAPH": "false"}),
+        ):
+            get_settings.cache_clear()
+            asyncio.run(_run_lifespan())
+
+        mock_ce.assert_called_once_with()
+        self.assertIs(mock_rag_cls.call_args.kwargs["reranker"], mock_reranker)
+        self.assertTrue(mock_rag_cls.call_args.kwargs["use_reranker"])
 
 
 if __name__ == "__main__":

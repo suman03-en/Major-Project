@@ -62,7 +62,9 @@ Stateless step-by-step **Procedure** walker (`ProcedureNavigator`, `NavigationRe
 ### `verifier.py` (`VerificationLayer`, `VerificationResult`)
 - **Deterministic Post-Generation Verification (`verify()`, zero LLM calls):**
   - Excludes inactive/repealed Provisions before context assembly (`filter_active_provisions`) and appends a `⚠️ Temporal Warning` via `check_temporal()` if retrieved Provisions carry `status != "active"`.
-  - Verifies cited Sections (`दफा N` / `Section N`), Subsections (`दफा N(M)` / `Section N(M)` when subsection Provisions exist for that Section), and Act titles against retrieved metadata **and** verbatim cross-references inside retrieved Provision text and Procedures.
+  - Verifies cited Sections (`दफा N` / `Section N`, using `(?<!उप)दफा` so `उपदफा` is never misread as `दफा`), Subsections (`दफा N(M)` / `Section N(M)` when subsection Provisions exist for that Section), Clauses (including inline `, (झ)` markers), Sub-clauses, and Act titles against retrieved metadata **and** verbatim cross-references inside retrieved Provision text and Procedures.
+  - Suppresses duplicate per-row/per-sentence `⚠️ Unsupported Claim [Unverified]` lines in user-facing `warnings` when the sole failure is ungrounded citations already reported in `⚠️ Verification Notice` (retaining full `ungrounded_claims` on `VerificationResult`).
+  - Skips retrieval meta-commentary (`Source Verification:`, `Note on Procedural Requirements:`, `[Retrieval Gap]`) during claim evaluation, and recognizes English `exception`/`exempt`/`unless` signals in both prose and other table rows during conditionality checks.
   - Requires a 4-digit year on English `Rules` (`Rules, 2064`) and Nepali `नियमावली` matches so generic headings or company Articles of Association do not trigger false `⚠️ Verification Notice` warnings.
 - **Optional Claim Audit (`audit_claims()`):** Helper-LLM audit (invoked by `RAGPipeline.answer()` when `ENABLE_CLAIM_VERIFICATION=True`) verifying that cited subsections match the specific legal claims made in the answer, appending a `⚠️ Claim Verification Notice` on mismatch.
 

@@ -1,4 +1,4 @@
-# Nepali Legal RAG
+# BizGuide: A Knowledge-Driven Business Registration Navigation and Agentic Platform Using RAG and LLM
 
 A grounded legal and business-registration assistant for Nepal that combines statutory text retrieval with procedural knowledge-graph navigation.
 
